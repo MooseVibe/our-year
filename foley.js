@@ -3,7 +3,7 @@ const keepsakes={video:'',photo:'',song:'story-music.mp3'};
 // МАЯК X — Украсть тебя. Integrated loudness of the MP3 is -8.8 LUFS.
 const musicLevel={normal:.21,underEffect:.062,quiet:.125,underVideo:.047};
 const foley=(()=>{
- let foregroundVideo,videoRecovery;
+ let foregroundVideo,musicRecovery;
  let ctx,bed,musicFilter,track,noise,activePage=0,ui,duckUntil=0;
  function warmOpening(){
   for(const kind of ['envelope','spread','leaf'])paperClips[kind].preload='auto'
@@ -32,10 +32,10 @@ const foley=(()=>{
    primed=false;
    ctx.onstatechange=()=>{
     flush();
-    if(ctx.state==='running'&&!foregroundVideo&&videoRecovery){
+    if(ctx.state==='running'){
      if(track?.paused&&!document.hidden)playTrack();
      mix()
-    }
+    }else if(!document.hidden&&!track?.paused)restoreAfterVideo()
    };
    bus=ctx.createGain();bus.gain.value=1.8;
    const limiter=ctx.createDynamicsCompressor();
@@ -47,6 +47,10 @@ const foley=(()=>{
    for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
    if(keepsakes.song){
     track=new Audio(keepsakes.song);track.loop=true;
+    track.addEventListener('pause',restoreAfterVideo);
+    track.addEventListener('ended',()=>{
+     if(track.ended){track.currentTime=0;restoreAfterVideo()}
+    });
     bed=ctx.createGain();bed.gain.value=activePage===1?musicLevel.normal:0;
     musicFilter=ctx.createBiquadFilter();
     musicFilter.type='lowpass';
@@ -99,7 +103,11 @@ const foley=(()=>{
  }
  for(const ev of ['pointerdown','pointerup','touchstart','touchend','keydown','click'])document.addEventListener(ev,unlock,{capture:true,passive:true});
  document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){pending=null;track?.pause();ctx?.suspend().catch(()=>{})}
+  if(document.hidden){
+   pending=null;
+   clearTimeout(musicRecovery);musicRecovery=undefined;
+   track?.pause();ctx?.suspend().catch(()=>{})
+  }
   else startAudio()
  });
  window.addEventListener('pageshow',resume);
@@ -185,42 +193,22 @@ const foley=(()=>{
   }else g.setTargetAtTime(base,t,.16)
  }
  function restoreAfterVideo(){
-  clearTimeout(videoRecovery);
-  if(!ctx||foregroundVideo||document.hidden)return;
-  // The native player can release the system audio session after its end event.
+  if(!ctx||!track||document.hidden||musicRecovery!==undefined)return;
+  // The audio session can be interrupted when a clip starts or ends.
   let attempts=0;
   function recover(){
-   if(foregroundVideo||document.hidden){videoRecovery=undefined;return}
+   if(document.hidden){musicRecovery=undefined;return}
    resume();
    mix();
-   // Recheck once even when the track reports playing during the transition.
-   if(++attempts<5&&(attempts===1||track?.paused||ctx.state!=='running')){
-    videoRecovery=setTimeout(recover,240)
-   }else videoRecovery=undefined
+   if(++attempts<12&&(attempts===1||track.paused||ctx.state!=='running')){
+    musicRecovery=setTimeout(recover,350)
+   }else musicRecovery=undefined
   }
   recover()
  }
  // The iPhone media element has no reliable programmatic volume control.
  function memorySound(clip){
   const detach=followVideo(clip);
-  let retry,attempts=0,connected=true;
-  function keepMusicPlaying(){
-   clearTimeout(retry);
-   if(!connected||document.hidden||clip.paused||clip.ended||clip.muted||!ctx)return;
-   resume();
-   mix();
-   // WebKit can pause the backing track when the audible video takes the audio session.
-   if((track?.paused||ctx.state!=='running')&&++attempts<5){
-    retry=setTimeout(keepMusicPlaying,250)
-   }
-  }
-  function onClipPlaying(){
-   attempts=0;
-   keepMusicPlaying()
-  }
-  clip.addEventListener('playing',onClipPlaying);
-  clip.addEventListener('volumechange',onClipPlaying);
-  track?.addEventListener('pause',keepMusicPlaying);
   let source,level;
   if(ctx&&ctx.state!=='closed'&&location.protocol!=='file:'){
    level=ctx.createGain();
@@ -236,11 +224,6 @@ const foley=(()=>{
     else g.setValueAtTime(value,t)
    },
    disconnect(){
-    connected=false;
-    clearTimeout(retry);
-    clip.removeEventListener('playing',onClipPlaying);
-    clip.removeEventListener('volumechange',onClipPlaying);
-    track?.removeEventListener('pause',keepMusicPlaying);
     detach();source?.disconnect();level?.disconnect()
    }
   }
@@ -251,13 +234,13 @@ const foley=(()=>{
    const audible=playing&&!video.paused&&!video.ended&&!video.muted&&video.volume>0;
    if(audible){
     if(foregroundVideo===video)return;
-    clearTimeout(videoRecovery);videoRecovery=undefined;
     foregroundVideo=video
    }else{
     if(foregroundVideo!==video)return;
     foregroundVideo=null
    }
    mix()
+   if(audible)restoreAfterVideo()
   }
   function started(){playing=true;update()}
   function stopped(){
@@ -265,7 +248,7 @@ const foley=(()=>{
    playing=false;update();
    if(wasPlaying)restoreAfterVideo()
   }
-  const listeners={playing:started,pause:stopped,ended:stopped,error:stopped,emptied:stopped,volumechange:update};
+  const listeners={playing:started,waiting:stopped,pause:stopped,ended:stopped,error:stopped,emptied:stopped,volumechange:update};
   for(const [event,listener] of Object.entries(listeners))video.addEventListener(event,listener);
   return ()=>{
    for(const [event,listener] of Object.entries(listeners))video.removeEventListener(event,listener);
