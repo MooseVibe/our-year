@@ -7,7 +7,7 @@ const rinkClip=(()=>{
  document.body.append(dialog);
  const video=dialog.querySelector('video');
  foley.followVideo(video);
- let opened=false,watched=false,closing=false,playerMotion,anchor;
+ let opened=false,closing=false,playerMotion,anchor;
  function fold(opening){
   const a=anchor.getBoundingClientRect(),b=dialog.getBoundingClientRect();
   const dx=a.left+a.width/2-b.left-b.width/2,dy=a.top+a.height/2-b.top-b.height/2;
@@ -40,8 +40,8 @@ const rinkClip=(()=>{
    anchor.focus({preventScroll:true})
   }
  }
- video.onended=()=>{watched=true;close()};
+ video.onended=close;
  dialog.querySelector('button').onclick=close;
  dialog.oncancel=e=>{e.preventDefault();close()};
- return {open,close,get active(){return dialog.open},get opened(){return opened},get watched(){return watched}}
+ return {open,close,get active(){return dialog.open},get opened(){return opened}}
 })();

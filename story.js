@@ -609,23 +609,17 @@ function next(){
  if(game?.step(1))return;
  if(page===2&&!crush.active){
   if(stationery.value!==letterStage||performance.now()-letterOpenedAt<280)return;
+  if(letterStage===.75&&!rinkClip.opened){rinkClip.open();return}
   if(letterStage<1){foley.buzz(13);letterStage+=.25;letterOpenedAt=performance.now();stationery.play(letterStage);return}
  }
  go(order[order.indexOf(page)+1])}
-function advanceLetterByTap(){
- if(stationery.value!==letterStage||performance.now()-letterOpenedAt<280)return;
- if(letterStage===.75&&!rinkClip.watched){
-  rinkClip.open();return
- }
- next()
-}
 $('#next').onclick=next;$('#back').onclick=back;$('#portal').onclick=next;$('#dayTap').onclick=next;
 $('main').addEventListener('click',e=>{
  if(e.target.closest('label,input,video'))return;
  let button=e.target.closest('button');
  if(button)return;
  if(e.target.closest('nav,footer')||$('#first').style.pointerEvents==='none')return;
- if(page===2&&letterStage===.75&&!crush.active){advanceLetterByTap();return}
+ if(page===2&&letterStage===.75&&!crush.active){next();return}
  if(page===4&&$('#dayTap').disabled)return;
  if(page===3||page===4){next();return}
  if(page===10){game.blank();return}
