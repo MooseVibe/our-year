@@ -1,0 +1,221 @@
+// The final sequence shares the same paper portraits as the quiz.
+const closing = (()=>{
+
+ const heart='<path d="M150 244 31 132C-44 49 78-43 150 45C222-43 344 49 269 132Z" fill="#fa445f"/><path d="M30 86Q25 36 85 32Q40 49 30 86" fill="#ffb48c"/>';
+ const stars=Array.from({length:37},(_,j)=>'<circle cx="'+(j*127%400)+'" cy="'+(j*j*7%181)+'" r="'+(.55+j%3*.45)+'" fill="#fff8c6"/>').join('');
+ const sky=`<svg class="runway" viewBox="0 0 400 320" aria-hidden="true">
+ ${stars}
+ <path fill="#ffdc83" d="M373 59a32 32 0 1 1-43-29q-7 46 43 29"/>
+ <g fill="#65457f"><path d="M-900 223H0L39 196L80 211L155 182L194 201L247 190L307 207L390 173L460 194H1200V500H-900Z"/></g>
+ <g fill="#392b65"><path d="M-900 252H0V223H32V235H77L89 209H142L167 232H252V220H300V203H370V230H1200V500H-900Z"/>
+ <path d="M40 230L44 155H60L66 230M37 168L27 141H77L67 168Z"/><path d="M51 148V111" stroke="#392b65" stroke-width="3"/></g>
+ <path fill="#ffcc73" d="M34 146H70L66 156H38ZM306 210h59v6h-59z"/><circle fill="#ff595a" cx="51" cy="112" r="4"/>
+ <path fill="#251d49" d="M-900 252H1200V520H-900Z"/>
+ <path stroke="#ffd776" stroke-width="4" stroke-dasharray="7 13" d="M-900 244H1200"/>
+ <g class="depart"><g transform="rotate(-17 196 140)">
+ <path fill="#ff8768" d="M132 137L106 103L121 101L165 135M191 132L162 85L179 85L231 132"/>
+ <path fill="#fff0ca" d="M105 128L247 124Q272 124 282 140Q275 151 219 152L150 150Z"/>
+ <path fill="#39406b" d="M252 128L266 129L273 135L252 135Z"/>
+ <path stroke="#534878" stroke-width="5" stroke-dasharray="5 6" d="M158 135H244"/>
+ <path fill="#ffb445" d="M195 143L150 192L174 192L237 143Z"/>
+ <path fill="#fa5d63" d="M166 175L150 192L174 192L191 179Z"/></g></g></svg>`;
+ const poster=new Image();
+ function floatingHearts(){
+  return '<div class="rising" aria-hidden="true">'+Array.from({length:23},(_,n)=>{
+   const x=(n*43+4)%100;
+   return `<svg viewBox="0 0 300 255" style="left:${x}%;width:${3+n*7%10}em;--wait:${n*.095}s;--drift:${n%2?1:-1};--speed:${3.05+n%5*.42}s;--tint:${['#ff8793','#ffdf89','#f64b63','#ffe5be'][n%4]}">${heart}</svg>`
+  }).join('')+'</div>'
+ }
+ function repairScene(){
+  const tear='M150 45L156 65L147 70L149 77L129 100L134 103L123 116L145 132L142 137L164 156L158 161L161 166L140 191L148 195L143 207L150 244';
+  const piece=(side,end)=>`<g class="half ${side}">
+    <clipPath id="${side}"><path d="${tear}L${end} 258V0H150Z"/></clipPath>
+    <g clip-path="url(#${side})">${heart}
+    <path d="M13 95Q64 143 150 152Q230 153 294 74L150 248Z" fill="#9d1035" opacity=".19" clip-path="url(#insideHeart)"/>
+    <path class="rawEdge" d="${tear}" pathLength="1" fill="none" stroke="#ffdfad" stroke-width="9"/></g></g>`;
+  return `<div class="outro honest">
+   <div class="heartRain" aria-hidden="true"></div><div class="heartLightning" aria-hidden="true"></div>
+   <div class="warmth" aria-hidden="true"></div><div class="heartScraps" aria-hidden="true"><i></i><i></i></div>
+   ${floatingHearts()}
+   <h2 class="roughTitle">Но не всегда<br>всё было гладко.</h2>
+   <h2 class="togetherTitle">А потом мы<br>снова были<br><em>вместе.</em></h2>
+   <button class="mend" aria-label="Вернуть сердцу цвет">
+    <svg class="loveIcon" viewBox="0 0 300 255" aria-hidden="true">
+     <defs><clipPath id="insideHeart">${heart}</clipPath></defs>
+     ${piece('leftPaper',-10)}${piece('rightPaper',310)}
+     <path class="heartSeam" d="${tear}" clip-path="url(#insideHeart)" fill="none" stroke="#91324d" stroke-width="3.2" stroke-linejoin="round"/>
+     <g transform="translate(151 132) rotate(-24)">
+      <g class="heartPlaster">
+       <rect x="-53" y="-15" width="106" height="30" rx="11" fill="#e9b887" stroke="#844a54" stroke-width="2.6"/>
+       <rect x="-18" y="-12" width="36" height="24" rx="5" fill="#ffdcac"/>
+       <path d="M-39-5h1m-1 10h1m9-10h1m-1 10h1m56-10h1m-1 10h1m9-10h1m-1 10h1" stroke="#ad695c" stroke-width="3" stroke-linecap="round"/>
+      </g>
+     </g>
+    </svg>
+   </button>
+   <div class="truth"><b>Мы ругались,</b><b>обижались друг на друга</b><b>и даже расставались.</b></div>
+   <div class="beatCue" aria-hidden="true"></div>
+  </div>`
+ }
+ function mendHeart(scene,delay){
+  const button=scene.querySelector('.mend');
+  scene.querySelector('.beatCue').append(document.querySelector('#portal svg').cloneNode(true));
+  const timers=[];
+  const storm=new Audio();
+  storm.preload='auto';
+  storm.src='heart-rain.mp3';
+  storm.loop=true;
+  function quietStorm(){storm.pause();storm.currentTime=0}
+  function startStorm(){if(!document.hidden)storm.play().catch(()=>{})}
+  function visibility(){
+   if(document.hidden)storm.pause();
+   else if(scene.classList.contains('torn'))startStorm()
+  }
+  document.addEventListener('visibilitychange',visibility);
+  function showTorn(){scene.classList.add('torn');startStorm()}
+  function after(ms,fn){timers.push(setTimeout(fn,ms))}
+  function clear(){timers.splice(0).forEach(clearTimeout)}
+  function rip(){
+   scene.classList.add('faded');
+   foley.paper('tear');
+   after(245,showTorn)
+  }
+  if(rm.matches){scene.classList.add('faded');showTorn()}
+  else after(delay+1520,rip);
+  function step(dir){
+   const join=dir>0;
+   if(join&&scene.classList.contains('joined'))return !scene.classList.contains('patched');
+   if(join&&!scene.classList.contains('torn'))return true;
+   if(!join&&!scene.classList.contains('joined'))return false;
+   clear();
+   scene.classList.toggle('joined',join);
+   scene.classList.remove('patching','patched');
+   button.setAttribute('aria-label',join?'Перейти к видео':'Вернуть сердцу цвет');
+   if(join){
+    quietStorm();scene.classList.remove('faded','torn');
+    const applyPatch=()=>{
+     scene.classList.add('patching');
+     foley.paper('plaster');
+     if(rm.matches)scene.classList.add('patched');
+     else after(490,()=>scene.classList.add('patched'))
+    };
+    if(rm.matches)applyPatch();
+    else after(620,applyPatch);
+    writeInk(scene.querySelector('.togetherTitle'),rm.matches?0:1110,38);
+    for(const t of [1160,2210,3260])after(t,()=>{
+     foley.play('beat');
+     if(t===1160&&navigator.vibrate)foley.buzz([26,144,18])
+    })
+   }else{
+    foley.paper('tear');
+    scene.classList.add('faded');showTorn()
+   }
+   return true
+  }
+  button.onclick=next;
+  return {step,destroy(){clear();quietStorm();document.removeEventListener('visibilitychange',visibility)}}
+ }
+ function render(root,i){
+  root.dataset.end=i;
+  const previous=i===14&&!rm.matches&&root.querySelector('.airport');
+  if((i===11||i===14)&&!poster.src)poster.src='welcome.svg';
+  if(i===11)root.innerHTML=`<div class="outro airport">${sky}
+    <div class="lines"><h2>В день твоего<br>прилёта из МСК</h2><small>мы побили рекорд!</small></div>
+    <div class="flightCount"><strong>568</strong><b>сообщений за день</b>
+    <div><span>Илья <b>263</b></span><span>Моллюск <b>305</b></span></div></div></div>`;
+  if(i===14)root.innerHTML=`<div class="outro meeting"><div class="hall">
+    <canvas role="img" aria-label="Илья встречает Моллюск с цветами и плакатом «Добро пожаловать домой, Моллюск»"></canvas>
+    <button class="posterZoom" aria-expanded="false" aria-label="Рассмотреть плакат"></button>
+    <button class="heartTap" aria-label="Продолжить" hidden><svg viewBox="0 0 300 255">${heart}</svg></button>
+    </div></div>`;
+  const source=i===15&&root.querySelector('.heartTap:not([hidden])');
+  const origin=source&&!rm.matches?source.firstElementChild.getBoundingClientRect():null;
+  const still=origin&&root.querySelector('.hall canvas');
+  if(i===15)root.innerHTML=repairScene();
+  const repaired=i===16&&!rm.matches&&root.querySelector('.honest.joined');
+  if(i===16){
+   if(!repaired)root.replaceChildren();
+   root.insertAdjacentHTML('beforeend',`<div class="outro film">${keepsakes.video?'<video playsinline controls preload="auto"></video>':'<h2>Моллюск,<br>это для тебя.</h2>'}</div>`);
+  }
+  if(i===17)root.innerHTML=`<div class="outro love"><div class="loveLetter">
+   <small>Моллюск,</small><h2>спасибо за<br>лучший год.</h2>
+   <svg viewBox="0 0 300 255" role="img" aria-label="Сердце">${heart}
+    ${keepsakes.photo?`<defs><clipPath id="ourPhoto">${heart}</clipPath></defs>
+    <g transform="translate(150 128) scale(.93) translate(-150 -128)" clip-path="url(#ourPhoto)">
+    <image class="photoReveal" href="${keepsakes.photo}" width="300" height="255" preserveAspectRatio="xMidYMid slice"/></g>`:''}</svg>
+   <b>Я тебя люблю!</b><small>Твой Илья</small></div></div>`;
+  const scene=root.lastElementChild;
+  if(repaired){
+   foley.paper('leaf');
+   repaired.inert=true;
+   repaired.setAttribute('aria-hidden','true');
+   scene.style.animation='none';
+   const iris=scene.animate([
+    {clipPath:'circle(0% at 50% 55%)'},
+    {clipPath:'circle(80% at 50% 55%)'}
+   ],{duration:620,easing:'cubic-bezier(.42,0,.24,1)'});
+   repaired.animate([{scale:1},{scale:2.35}],{duration:620,easing:'ease-in-out'});
+   iris.oncancel=iris.onfinish=()=>repaired.remove()
+  }
+  let hall;
+  if(i===11){
+   writeLines(scene.querySelector('.lines'),180,38);
+   foley.paperAfter('card',1470)
+  }
+  if(i===14){
+   if(previous){
+    previous.setAttribute('aria-hidden','true');
+    scene.prepend(previous);
+    scene.querySelector('.hall').addEventListener('animationend',e=>{
+     if(e.animationName==='openHall')previous.remove()
+    },{once:true})
+   }
+   const cue=scene.querySelector('.heartTap');
+   cue.append(document.querySelector('#portal svg').cloneNode(true));
+   cue.onclick=()=>{foley.buzz();next()};
+   hall=arrivalHall(scene.querySelector('.hall'),poster)
+  }
+  if(i===15){
+   let delay=0;
+   if(origin){
+    delay=635;foley.paper('slide');
+    const icon=scene.querySelector('.loveIcon'),dest=icon.getBoundingClientRect();
+    const dx=origin.left+origin.width/2-dest.left-dest.width/2;
+    const dy=origin.top+origin.height/2-dest.top-dest.height/2;
+    const size=origin.width/dest.width;
+    scene.classList.add('fromHall');
+    scene.querySelector('.mend').before(still);
+    const fade=still.animate([{opacity:1},{opacity:1,offset:.18},{opacity:0}],810);
+    fade.onfinish=()=>still.remove();
+    // Bank away, sweep across the page and settle with a soft overshoot.
+    icon.animate(Array.from({length:46},(_,n)=>{
+     const t=n/45,p=1-t,arc=Math.sin(Math.PI*t);
+     const x=dx*p+dest.width*.28*Math.sin(2*Math.PI*t)*arc;
+     const y=dy*p-dest.height*.51*arc*p;
+     const k=size+(1-size)*(t*t*(3-2*t))+.15*Math.sin(3*Math.PI*t)*t;
+     return {transform:`translate(${x}px,${y}px) rotate(${-24*Math.sin(2*Math.PI*t)*arc}deg) perspective(850px) rotateY(${46*Math.sin(2*Math.PI*t)}deg) scale(${k})`}
+    }),{duration:900,easing:'cubic-bezier(.25,.46,.43,1)'})
+   }
+   writeInk(scene.querySelector('h2'),delay+80,31);
+   writeLines(scene.querySelector('.truth'),delay+665,29);
+   return mendHeart(scene,delay)
+  }
+  if(i===17){
+   foley.paper('slide');
+   foley.paperAfter('card',1750);
+   writeLines(scene.querySelector('.loveLetter'),580,54)
+  }
+  const video=scene.querySelector('video');
+  const unfollowVideo=video&&foley.followVideo(video);
+  if(video){
+   video.src=keepsakes.video;
+   video.onended=()=>{if(video.isConnected)go(17)};
+   video.play().catch(()=>{video.controls=true})
+  }
+  return {
+   step(){return hall?.dismiss()},
+   destroy(){hall?.destroy();if(video){unfollowVideo();video.pause();video.onended=null}delete root.dataset.end}
+  }
+ }
+ return render
+})();
