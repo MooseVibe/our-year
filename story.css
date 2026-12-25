@@ -114,7 +114,7 @@ nav div{flex:1;min-width:0}
 #portal{position:absolute;left:59%;top:75%;width:max(48px,calc(13 * var(--unit)));transform:translate(-50%,-50%) rotate(-9deg);filter:drop-shadow(1px 3px 2px #24134685)}
 #portal.after{top:85%;left:55%}
 #portal:disabled{visibility:hidden}
-:is(#portal,#dayTap,#moveTap) svg{display:block;width:100%;overflow:visible}
+:is(#portal,#dayTap,#moveTap,.openLetter) svg{display:block;width:100%;overflow:visible}
 #first #print{z-index:1}
 #confetti{position:absolute;left:73%;top:41%;pointer-events:none}
 .scraps i{position:absolute;width:calc(2 * var(--unit));height:calc(3.1 * var(--unit));clip-path:polygon(0 0,100% 8%,90% 100%,4% 84%)}
@@ -127,8 +127,8 @@ nav div{flex:1;min-width:0}
  #confetti{left:37%;top:51%}
 }
 @media(prefers-reduced-motion:no-preference){
- :is(#portal,#dayTap,#moveTap):enabled svg{animation:pointTap 1.7s ease-in-out infinite}
- :is(#portal,#dayTap,#moveTap):enabled circle{transform-origin:20px 16px;animation:touchRing 1.7s infinite}
+ :is(#portal,#dayTap,#moveTap,.openLetter):enabled svg{animation:pointTap 1.7s ease-in-out infinite}
+ :is(#portal,#dayTap,#moveTap,.openLetter):enabled circle{transform-origin:20px 16px;animation:touchRing 1.7s infinite}
 }
 @keyframes pointTap{0%,50%,100%{translate:0 0}20%,39%{translate:-6% -13%;scale:.93}30%{translate:0 -3%}}
 @keyframes touchRing{0%,19%,100%{scale:.55;opacity:0}21%{opacity:1}60%{scale:1.7;opacity:0}}

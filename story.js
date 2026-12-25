@@ -264,12 +264,54 @@ function indicators(i){
 }
 const court=$('#turnik'),stageRoot=court.attachShadow({mode:'open'});
 let game=null,fromCount=false,stopIntro,firstVisit=page===1;
+function photoBooth(){
+ const bulbs=Array.from({length:11},(_,i)=>`<circle cx="${44+i*23}" cy="32" r="3"/>`).join('');
+ return `<div class="boothScene" aria-hidden="true">
+  <svg class="booth" viewBox="0 0 320 440">
+   <ellipse cx="164" cy="413" rx="151" ry="12" fill="#c4835c" opacity=".35"/>
+   <path fill="#442040" d="M37 385h32v29H37zm213 0h32v29h-32z"/>
+   <rect x="18" y="62" width="290" height="337" rx="12" fill="#903348"/>
+   <rect x="12" y="57" width="287" height="334" rx="10" fill="#ed604c"/>
+   <rect x="23" y="86" width="172" height="292" rx="5" fill="#491735"/>
+   <path fill="#ffa952" d="M31 101h156v256H31z"/>
+   <path fill="#ffdda0" d="M31 104h156v162H31z"/>
+   <g fill="#482039" class="boothPair">
+    <path d="M31 300v-52q4-32 31-37l1-11q-15-10-12-36c4-36 50-32 54-3l1 14 6 9-7 3q0 17-17 19v8q31 6 33 37v49z"/>
+    <path d="M104 300v-51q1-28 25-32l-1-8q-13-2-14-17l-5-3 5-9c-1-31 45-43 53-6l8 40-17 1q26 6 29 34v51z"/>
+   </g>
+   <g class="boothDrape">
+    <path fill="#871338" d="M31 98h156v235H31z"/>
+    <path fill="#c62b45" d="M31 98h33l-4 238-29 5zm42 0h36l4 242-39-5zm49 0h29l5 236-37 6zm39 0h26v243l-22-5z"/>
+    <path fill="#f95355" d="M34 98h10l-2 241-10 2zm46 0h10l1 238-12-1zm48 0h8l-1 239-12 2zm38 0h8l5 241-10-2z"/>
+   </g>
+   <path fill="#471b3d" d="M31 345h156v23H31z"/>
+   <rect x="204" y="92" width="84" height="277" rx="5" fill="#ffd46b"/>
+   <circle cx="246" cy="141" r="32" fill="#af453f"/>
+   <circle cx="246" cy="139" r="28" fill="#fff3cd"/>
+   <circle cx="246" cy="139" r="22" fill="#302044"/>
+   <circle cx="240" cy="131" r="6" fill="#a2e3cc"/>
+   <rect x="214" y="204" width="64" height="13" rx="5" fill="#542541"/>
+   <path d="M214 220h64" stroke="#fff1b7" stroke-width="4"/>
+   <path fill="#b53a45" d="M246 292c-35-20-10-38 0-23 10-15 35 3 0 23"/>
+   <path d="M227 317h38m-38 8h38m-38 8h38" stroke="#c77749" stroke-width="4" stroke-linecap="round"/>
+   <rect x="11" y="17" width="298" height="77" rx="12" fill="#a33342"/>
+   <rect x="7" y="12" width="298" height="76" rx="12" fill="#ffb745"/>
+   <rect x="14" y="19" width="284" height="62" rx="9" fill="#a22146"/>
+   <g fill="#fff2ab" class="boothBulbs">${bulbs}<g transform="translate(0 36)">${bulbs}</g></g>
+   <text x="156" y="60" font-family="U, sans-serif" font-size="27" letter-spacing="3" text-anchor="middle" fill="#fff3c9" stroke="#fff3c9">PHOTO</text>
+  </svg>
+  <div class="boothCount"><i>3</i><i>2</i><i>1</i></div>
+  <div class="boothFlash"></div>
+  <div class="boothHearts">${[-1,1,-1,1,-1,1].map((side,i)=>`<svg viewBox="-70 -60 140 130" style="--dx:${side*(33+i*3)}em;--dy:${-52+i*12}em;--tilt:${side*(12+i*4)}deg">${valentine(0,0,.94)}</svg>`).join('')}</div>
+ </div>`
+}
 function flyLetter(){
  if(!firstVisit){stationery.arrive();return}
  firstVisit=false;
  const splash=document.createElement('div');
  splash.className='welcomePage';
- splash.innerHTML=`<div class="yearPrint">
+ const animateBooth=!rm.matches;
+ splash.innerHTML=`${animateBooth?photoBooth():''}<div class="yearPrint">
   <div class="pairPrint"><video src="cover-mobile.mp4" poster="cover-still.jpg" loop muted playsinline preload="none" aria-label="Мы вдвоём в фотобудке"></video></div>
   <strong>Наш год</strong>
   <span>2026</span>
@@ -284,7 +326,23 @@ function flyLetter(){
   const connection=navigator.connection;
   if(splash.isConnected&&!splash.inert&&!rm.matches&&!connection?.saveData&&!/2g$/.test(connection?.effectiveType||''))clip.play().catch(()=>{})
  };
- setTimeout(startCover,320);
+ if(animateBooth){
+  const scene=splash.querySelector('.boothScene');
+  const print=splash.querySelector('.yearPrint');
+  print.style.setProperty('--center-offset',(splash.clientHeight/2-print.offsetTop-print.offsetHeight/2)+'px');
+  const finishBooth=()=>{
+   if(!scene.isConnected)return;
+   scene.remove();
+   startCover()
+  };
+  scene.addEventListener('animationend',event=>{
+   if(event.animationName==='boothExit')finishBooth()
+  });
+  scene.addEventListener('click',finishBooth);
+  scene.addEventListener('animationcancel',event=>{
+   if(event.animationName==='boothExit')finishBooth()
+  })
+ }else startCover();
  const button=splash.querySelector('button');
  const clear=()=>{view.classList.remove('waitingSong');stopIntro=null};
  const cancel=foley.launchLetter(button,()=>{

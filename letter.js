@@ -48,7 +48,7 @@ const stationery=(()=>{
  </article>
  <div class="mail pocket" aria-hidden="true"><div></div><i></i><b></b></div>
  <button class="unfold" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5L12 13 21 5M3 12L12 20 21 12"/></svg></button>
- <button class="openLetter" aria-label="Развернуть письмо"></button>`
+ <button class="openLetter" aria-label="Развернуть письмо"><span class="letterTap"></span></button>`
  }
  // Keep word boundaries and reserve the final line breaks from the start.
  function typeset(el,byWord=false){
@@ -239,12 +239,14 @@ const stationery=(()=>{
  $('.cover h2').setAttribute('aria-label','Итоги года');
  refs.clip.onclick=()=>rinkClip.open();
  refs.clip.classList.toggle('seen',rinkClip.opened);
+ $('.letterTap').append($('#portal svg').cloneNode(true));
  $('.openLetter').onclick=()=>go(2);refs.tab.onclick=()=>next();
  measure()
  }
  function arrive(){
   if(rm.matches)return;
   foley.paper('envelope');
+ $('.letterTap').animate([{opacity:0},{opacity:1}],{delay:2780,duration:240,fill:'backwards'});
   const {back,pocket,sheet,title,env}=refs;
   const middle=-.16*.91*env;
   const at=(x,y,angle)=>'translate(-50%,-50%) translate('+x+'px,'+y+'px) rotate('+angle+'deg)';

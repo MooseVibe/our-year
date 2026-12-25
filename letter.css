@@ -10,6 +10,7 @@
 .post .pocket b{background:linear-gradient(168deg,#ffd249,#ff8e31);clip-path:polygon(0 100%,49% 62%,51% 62%,100% 100%);filter:drop-shadow(0 -2px 3px #a5322855)}
 .post .pocket:after{content:'';position:absolute;inset:0;background:#ffe983;clip-path:polygon(0 100%,49% 62%,51% 62%,100% 100%,50% 63%)}
 .post .openLetter{pointer-events:auto;top:65%;transform:translate(-50%,-50%) rotate(-6deg);z-index:4}
+.openLetter .letterTap{position:absolute;left:54%;top:70%;width:clamp(42px,19%,76px);rotate:-9deg;pointer-events:none;filter:drop-shadow(0 3px 1px #43103980)}
 .sheet{width:min(90cqw,63cqh);height:77cqh;perspective:1500px;color:#351940;filter:drop-shadow(.6cqw 1.4cqh 1.4cqh #33042173);pointer-events:none}
 .sheet .fold,.sheet .face{position:absolute;width:100%;left:0}
 .sheet .fold{height:33.39%;transform-style:preserve-3d}
@@ -215,10 +216,9 @@ main:has(.waitingSong) :is(nav,footer){visibility:hidden}
 .beginStory b{font-size:5em;font-weight:400;-webkit-text-stroke:.025em}
 .beginStory:active{translate:0 .8em;box-shadow:0 .2em #e5793d}
 @media(prefers-reduced-motion:no-preference){
- .yearPrint{animation:printArrive .55s cubic-bezier(.2,.8,.26,1.2) both}
+ .welcomePage .yearPrint:first-child~:is(.soundCue,.beginStory){animation:revealLabel .32s ease-out backwards}
  .tinyLove{animation:heartThump 1.65s infinite}
 }
-@keyframes printArrive{from{opacity:0;translate:0 8%;rotate:-12deg}}
 .pairPrint video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .icePlay{font:600 min(3.7cqw,2.02cqh)/1 Arial,sans-serif;position:absolute;z-index:5;right:4%;top:7.5%;display:flex;align-items:center;justify-content:center;gap:.36em;color:#30468b;rotate:5deg;isolation:isolate;padding:0 1.05em;min-height:44px;pointer-events:auto;transition:scale .18s}
 .icePlay:before{content:'';position:absolute;inset:50% 0 auto;height:2.35em;translate:0 -50%;border-radius:.64em;border:.13em solid currentColor;box-sizing:border-box;z-index:-1}
@@ -252,3 +252,44 @@ main:has(.waitingSong) :is(nav,footer){visibility:hidden}
 }
 @keyframes sound-wave{0%,80%,100%{opacity:.23}25%,49%{opacity:1}}
 @keyframes audio-loading{to{rotate:360deg}}
+
+/* The slot in the booth is the starting point of the existing cover print. */
+.boothScene{position:absolute;inset:0;z-index:1;cursor:pointer;background:radial-gradient(ellipse at 48% 42%,#fff5d9,#ffe4b2);color:#542040}
+.booth{position:absolute;width:80em;height:110em;top:50%;left:50%;translate:-50% -50%;overflow:visible;filter:drop-shadow(.8em 1.4em .5em #79203938)}
+.boothCount{position:absolute;left:50%;top:50%;translate:-50% -50%;width:80em;height:110em;pointer-events:none}
+.boothCount i{position:absolute;left:70%;top:25%;width:14%;height:13%;display:grid;place-items:center;font:normal 8em/1 U,Arial;background:#302044;color:#fff4b6;border-radius:50%;opacity:0}
+.boothFlash,.boothHearts{position:absolute;inset:0;pointer-events:none}
+.boothFlash{background:#fffae7;opacity:0}
+.boothHearts svg{position:absolute;top:50%;left:50%;width:9em;opacity:0;overflow:visible}
+@media(prefers-reduced-motion:no-preference){
+ .boothScene{animation:boothExit 4.35s linear both}
+ .booth{animation:boothIn .53s cubic-bezier(.15,.83,.3,1.14) both}
+ .boothDrape{transform-origin:31px 98px;animation:drawDrape 2.45s ease-in-out both}
+ .boothPair{transform-origin:108px 233px;animation:leanTogether 2.36s ease-in-out both}
+ .boothBulbs{animation:bulbGlow .46s alternate infinite}
+ .boothCount i{animation:countPhoto .55s .65s both}
+ .boothCount i:nth-child(2){animation-delay:1.2s}
+ .boothCount i:nth-child(3){animation-delay:1.75s}
+ .boothFlash{animation:takePhoto .42s 2.3s both}
+ .boothHearts svg{animation:scatterHeart 1.26s 2.31s ease-out both}
+ .boothScene~.yearPrint{z-index:2;pointer-events:none;animation:boothPrint 4.35s ease-in-out both}
+ .boothScene~.yearPrint:before,.boothScene~.yearPrint strong,.boothScene~.yearPrint span{animation:revealLabel .45s 3.78s both}
+ .boothScene~.soundCue,.boothScene~.beginStory{visibility:hidden}
+}
+@keyframes boothIn{from{opacity:0;transform:translateY(12%) scale(.78) rotate(-5deg)}}
+@keyframes drawDrape{0%,14%{transform:scaleX(1)}43%{transform:scaleX(.22) skewX(-2deg)} 60%{transform:scaleX(.29)}85%,100%{transform:scaleX(.17)}}
+@keyframes leanTogether{0%,45%{transform:translateY(12px) scale(.93)}80%,100%{transform:translateY(0) scale(1.05)}}
+@keyframes bulbGlow{from{opacity:.64}to{filter:drop-shadow(0 0 3px #fff3a7)}}
+@keyframes countPhoto{0%{opacity:0;scale:.68}20%,85%{opacity:1;scale:1}100%{opacity:0;scale:1.1}}
+@keyframes takePhoto{0%,100%{opacity:0}16%{opacity:.96}}
+@keyframes scatterHeart{0%{opacity:0;transform:scale(.1)}18%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy)) rotate(var(--tilt)) scale(.7)}}
+@keyframes boothExit{0%,76%{opacity:1}95%,100%{opacity:0}}
+@keyframes boothPrint{
+ 0%,57%{opacity:0;translate:21.5em calc(var(--center-offset) - 2.25em - 9.5%);scale:.19;rotate:0deg;clip-path:inset(100% 0 0)}
+ 58%{opacity:1;translate:21.5em calc(var(--center-offset) - 2.25em - 9.5%);scale:.19;rotate:0deg;clip-path:inset(100% 0 0)}
+ 73%{translate:21.5em calc(var(--center-offset) - 2.25em + 9.5%);scale:.19;rotate:0deg;clip-path:inset(0)}
+ 76%{translate:21.5em calc(var(--center-offset) - 2.25em + 9.5% + 1em);scale:.19;rotate:2deg;clip-path:inset(0)}
+ 94%{translate:0 -1em;scale:1.03;rotate:-7deg;clip-path:inset(-30%)}
+ 100%{translate:0;scale:1;rotate:-6deg;clip-path:inset(-30%)}
+}
+@keyframes revealLabel{from{opacity:0;transform:translateY(12%)}}

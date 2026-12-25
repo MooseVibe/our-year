@@ -101,6 +101,7 @@ function memoriesScene(root, previous){
 
  root.innerHTML=`<div class="memoryStage" data-phase="${opening?'title':'free'}">
   <div class="memoryGlobe" role="region" aria-label="Фотографии на глобусе" tabindex="0"></div>
+  <div class="tourMeter" aria-hidden="true"></div>
   <button type="button" class="memoryAudio" hidden>Включить звук</button>
   <button type="button" class="memoryClose" aria-label="Закрыть кадр"></button>
   <header class="memoryHeader"><h2><span>И ещё было</span><span>много-много всего</span></h2></header>
@@ -109,6 +110,8 @@ function memoriesScene(root, previous){
  const globe=select('.memoryGlobe'),header=select('.memoryHeader');
  stage.style.setProperty('--folds',document.querySelector('main .grain')?.style.backgroundImage||'none');
  globe.append(sheet);
+ const meter=select('.tourMeter'),driftRate=.00016;
+ let advance=null,tourPress=null;
  let interrupted=false,pinch=null,ignorePinchClick=false;
  const home={x:.18,y:.14,zoom:1,focus:0};
  let camera={...home},size,raf,timer,driftTimer,selected=null,origin=null,video=null;
@@ -146,6 +149,9 @@ function memoriesScene(root, previous){
   return button
  }
  function setPhase(value){
+  if(value!=='tour'){
+   advance=null;meter.classList.remove('show')
+  }
   stage.dataset.phase=value;
   header.hidden=!['title','unfold'].includes(value);
  }
@@ -283,7 +289,7 @@ function memoriesScene(root, previous){
   stage.classList.toggle('near',focus>.58);
   if(stage.style.getPropertyValue('--focus')!==String(focus))stage.style.setProperty('--focus',focus);
  }
- function animate(target,duration,done,flight=false){
+ function animate(target,duration,done,flight=false,rollOut=false){
   cancelAnimationFrame(raf);
   flightSpeed=0;
   if(reduced.matches){camera=target;paint();done?.();return}
@@ -316,6 +322,8 @@ function memoriesScene(root, previous){
      zoom:mix(from.zoom,target.zoom,travel),lift:(from.lift||0)*(1-travel),focus:mix(from.focus,target.focus,approach)}
    }
    if(t===1)camera=target;
+   // Ramp up to the globe's cruising speed while the camera pulls back.
+   if(rollOut)camera.x=from.x+driftRate*duration*t*t/2;
    paint();
    if(t<1)raf=requestAnimationFrame(tick);else done?.()
   }
@@ -367,23 +375,23 @@ function memoriesScene(root, previous){
   function tick(now){
    const elapsed=Math.min(now-last,64);
    last=now;
-   camera.x+=elapsed*.00016;
+   camera.x+=elapsed*driftRate;
    paint();
    raf=requestAnimationFrame(tick)
   }
   raf=requestAnimationFrame(tick)
  }
- function resumeAfterIdle(){
+ function resumeAfterIdle(rolling=false){
   clearTimeout(timer);clearTimeout(driftTimer);
   if(stage.dataset.phase!=='free'||points.size||document.hidden||reduced.matches)return;
-  driftTimer=setTimeout(drift,650);
+  if(rolling)drift();else driftTimer=setTimeout(drift,650);
   timer=setTimeout(tour,5000)
  }
- function manual(){
+ function manual(rolling=false){
   clearTimeout(timer);clearTimeout(driftTimer);cancelAnimationFrame(raf);stopVideo();paper?.remove();
   resetStrip();neighbors.clear();previews.clear();outgoing=null;detailGesture=null;queued=null;
   flightSpeed=0;camera.focus=0;camera.lift=0;selected=null;origin=null;
-  setPhase('free');paint();resumeAfterIdle();
+  setPhase('free');paint();resumeAfterIdle(rolling);
   if(!globe.classList.contains('sharpGrid'))loadSharpGrid()
  }
  function playback(frame){
@@ -453,9 +461,11 @@ function memoriesScene(root, previous){
  function tour(){
   clearTimeout(timer);stopVideo();if(stage.dataset.phase!=='unfold')setPhase('tour');
   const stops=initialStops||chooseMemoryStops();
+  const count=stops.length;
+  meter.innerHTML='<i></i>'.repeat(count);
   initialStops=null;
   function visit(){
-   if(!stops.length){manual();return}
+   if(!stops.length){manual(true);return}
    const index=stops.shift();
    const angle=Math.random()*Math.PI*2;
    const distance=stage.dataset.phase==='unfold'?14:18;
@@ -472,20 +482,28 @@ function memoriesScene(root, previous){
    approach(tile,true,()=>{
     if(stops.length)queued=prepareFrame(stops[0]);
     if(!globe.classList.contains("sharpGrid"))loadSharpGrid();
-    const clip=video;
+    const clip=video,bar=meter.children[count-stops.length-1];
+    const start=performance.now(),photoMs=1550,videoSeconds=2.85;
+    meter.classList.add('show');
+    advance=leave;
     function leave(){
-     clearTimeout(timer);
-     if(clip){clip.ontimeupdate=clip.onerror=null;sound?.fade(0,.42)}
+     if(advance!==leave)return;
+     advance=null;cancelAnimationFrame(raf);
+     bar.style.setProperty('--fill',1);
+     meter.classList.remove('show');
+     if(clip)sound?.fade(0,.42);
      if(stops.length)visit();
-     else animate({...camera,focus:0},920,visit)
+     else animate({...camera,focus:0},920,visit,false,true)
     }
-    if(!clip){timer=setTimeout(leave,1850+Math.random()*420);return}
-    // Follow playback time so buffering doesn't cut the viewing time short.
-    clip.ontimeupdate=()=>{
-     if(clip.currentTime>=2.85)leave()
-    };
-    clip.onerror=()=>{clearTimeout(timer);timer=setTimeout(leave,1200)};
-    timer=setTimeout(leave,9000)
+    function progress(now){
+     if(advance!==leave)return;
+     const elapsed=now-start;
+     const fraction=clip&&!clip.error?clip.currentTime/Math.min(clip.duration||Infinity,videoSeconds):elapsed/photoMs;
+     if(fraction>=1||clip?.ended||elapsed>=9000){leave();return}
+     bar.style.setProperty('--fill',Math.max(0,fraction));
+     raf=requestAnimationFrame(progress)
+    }
+    raf=requestAnimationFrame(progress)
    })
   }
   visit()
@@ -700,12 +718,24 @@ function memoriesScene(root, previous){
   const position=e.target.closest('.memoryFrame')?.dataset.position;
   if(position)openFrame(tileAt(...position.split(',').map(Number)))
  });
+ // Defer taking over the camera until a drag or pinch is intentional.
+ function takeOver(){
+  const press=tourPress;tourPress=null;
+  if(advance&&press.advance===advance){
+   cancelAnimationFrame(raf);
+   queued=null;origin={...camera,focus:0};setPhase('detail');
+   detailDown(press)
+  }else{
+   interrupted=true;dragged=false;momentum={x:0,y:0};lastMove=performance.now();
+   points.set(press.pointerId,{x:press.clientX,y:press.clientY});manual()
+  }
+ }
  globe.addEventListener('pointerdown',e=>{
   if(e.button!==0||points.size>=2)return;
-  if(stage.dataset.phase==='tour'&&camera.focus===1&&selected){
-   clearTimeout(timer);
-   if(video)video.ontimeupdate=video.onerror=null;
-   queued=null;origin={...camera,focus:0};setPhase('detail')
+  if(tourPress)takeOver();
+  if(stage.dataset.phase==='tour'){
+   tourPress={pointerId:e.pointerId,clientX:e.clientX,clientY:e.clientY,advance};
+   globe.setPointerCapture(e.pointerId);return
   }
   if(stage.dataset.phase==='detail'){detailDown(e);return}
   if(!points.size){
@@ -717,6 +747,10 @@ function memoriesScene(root, previous){
   if(points.size===2)beginPinch()
  });
  globe.addEventListener('pointermove',e=>{
+  if(tourPress?.pointerId===e.pointerId){
+   if(Math.hypot(e.clientX-tourPress.clientX,e.clientY-tourPress.clientY)<8)return;
+   takeOver()
+  }
   const before=points.get(e.pointerId);
   if(!before||pinch&&points.size<2)return;
   if(detailGesture){detailMove(e);return}
@@ -737,6 +771,11 @@ function memoriesScene(root, previous){
   points.set(e.pointerId,{x,y})
  });
  globe.addEventListener('pointerup',e=>{
+  if(tourPress?.pointerId===e.pointerId){
+   const press=tourPress;tourPress=null;ignorePinchClick=true;
+   if(press.advance===advance)advance?.();
+   return
+  }
   if(!points.delete(e.pointerId)||points.size)return;
   if(detailGesture){detailEnd(false);return}
   if(pinch){
@@ -752,6 +791,7 @@ function memoriesScene(root, previous){
   resumeAfterIdle();
  });
  for(const type of ['pointercancel','lostpointercapture','pointerleave'])globe.addEventListener(type,e=>{
+  if(tourPress?.pointerId===e.pointerId&&type!=='pointerleave')tourPress=null;
   if(type==='lostpointercapture'&&e.target!==globe)return;
   if(type==='pointerleave'&&globe.hasPointerCapture(e.pointerId))return;
   if(!points.delete(e.pointerId))return;
@@ -778,7 +818,7 @@ function memoriesScene(root, previous){
   if(delta){e.preventDefault();e.stopPropagation();manual();rotate(...delta)}
  });
  const visibility=()=>{
-  if(document.hidden){pinch=null;points.clear();manual()}
+  if(document.hidden){tourPress=null;pinch=null;points.clear();manual()}
   else resumeAfterIdle()
  };
  const resize=new ResizeObserver(measure);

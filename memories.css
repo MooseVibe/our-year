@@ -113,3 +113,17 @@ main:has(.memoryStage) footer button{pointer-events:auto}
  z-index:2;padding:12px 18px;white-space:nowrap;border-radius:28px;background:#41213eed;color:#fffaf0;
  font-size:12px;
 }
+.tourMeter{
+ position:absolute;bottom:max(calc(env(safe-area-inset-bottom) + 22px),calc(1.7svh + 22px));
+ left:50%;translate:-50% 0;width:min(43%,210px);display:flex;gap:5px;
+ opacity:0;transition:opacity .16s;pointer-events:none;
+}
+.tourMeter.show{opacity:1}
+.tourMeter i{
+ flex:1;height:4px;overflow:hidden;border-radius:4px;background:#fff6e04d;
+ box-shadow:0 1px 5px #1e0a3180;
+}
+.tourMeter i::after{
+ content:'';display:block;height:100%;background:#ffdf72;
+ transform-origin:left;transform:scaleX(var(--fill,0));
+}
