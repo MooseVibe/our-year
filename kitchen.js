@@ -1,5 +1,5 @@
 // Freesound CC0 previews: oresamp/417603, beerre/622601, reelworldstudio/161122, Reitanna/351170.
-// Cue times measured after trimming and mixing kitchen-live.mp3.
+// Cue times measured after trimming and mixing sound/kitchen.mp3.
 const titleFinish=2.25;
 const focusAt=titleFinish+36/30;
 const actionOffset=focusAt-1.15;
@@ -93,7 +93,7 @@ function animateKitchen(scene,button){
  let titleAnimations=[];
  const track=new Audio();
  track.preload='metadata';
- track.src='kitchen-live.mp3';
+ track.src='sound/kitchen.mp3';
  let audioStarted=false,disposed=false;
  function playSound(t){
   if(document.hidden||rm.matches||t>=ready)return;
@@ -123,7 +123,7 @@ function animateKitchen(scene,button){
  function draw(t){
   for(const animation of titleAnimations)animation.currentTime=t*1000;
   paintKitchen(canvas,t);
-  const audible=(t>=4.36&&t<7.82)||(t>=9&&t<9.31)||(t>=9.62&&t<10.25);
+  const audible=t>=focusAt&&t<10.52;
   foley.sceneSound(audible&&!track.paused&&track.readyState>=2&&!document.hidden);
   const focus=Math.min(1,Math.max(0,(t-focusAt)/.65));
   heading.style.setProperty('--focus',focus*focus*(3-2*focus));
@@ -293,13 +293,15 @@ function paintKitchen(canvas,elapsed){
  const reachArm=hold(reach+.19,6.89,7.35,8.44);
  const pullAway=hold(dodge,7.1,8.54,9.62);
  const smile=ease(reach,6.23);
- const tease=ease(6.95,7.47);
- const flick=hold(7.45,7.78,7.82,8.29);
+ const tease=hold(6.55,7.04,8.36,9.24);
+ // Pull the hose away, stick out the tongue, then laugh on the three voiced pulses.
+ const flick=hold(6.87,7.06,7.37,7.53);
+ const laugh=hold(7.4,7.55,7.57,7.68)+.76*hold(7.64,7.72,7.74,7.83)+.9*hold(7.8,7.9,7.95,8.15);
  const chat=1-ease(.82,1.46);
  const nod=chat*Math.sin(elapsed*5);
  const breath=Math.sin(elapsed*2.1)*1.45*(1-ease(9.48,9.85));
  const him={x:160+5*reachArm+3*nod,y:227+breath*.6+2*nod,a:.21*reachArm+.038*nod};
- const her={x:351+4*pullAway-2*nod-3*lift,y:220+breath-3*lift+2*flick+2*nod+2*flick*Math.sin(t*23),a:.13*pullAway-.065*lift-.055*flick};
+ const her={x:351+4*pullAway-2*nod-3*lift,y:220+breath-3*lift+2*flick+2*nod-3.2*laugh,a:.13*pullAway-.065*lift-.055*flick+.032*laugh};
  const hisColors={coat:'#995b62',shade:'#684451',rim:'#c18078',skin:'#dfa17b'};
  const herColors={coat:'#63768a',shade:'#3c4b65',rim:'#9babb1',skin:'#ffc298'};
  function joint(person,px,py){
@@ -350,7 +352,7 @@ function paintKitchen(canvas,elapsed){
   })
  }
  const herHead=joint(her,-2,3);
- const herAngle=her.a+.025-.09*lift+.17*breathe-.14*flick+.045*nod;
+ const herAngle=her.a+.025-.09*lift+.17*breathe-.18*flick+.061*laugh+.045*nod;
  const hisHead=joint(him,2,3);
  const hisAngle=him.a-.06-.075*smile-.13*pullAway;
  function herFacePoint(px,py){
@@ -386,10 +388,21 @@ function paintKitchen(canvas,elapsed){
  local(herHead[0],herHead[1],herAngle,-.9,.9,()=>{
   const rounded=lift>.53||breathe>.11;
   const mouth=rounded?()=>oval(23,-29,2.6+2.4*breathe,2+1.55*breathe,ink):()=>{
-   path('M3-30Q16-23 30-32Q21-11 3-30',ink);
-   if(flick>0)oval(22,-24+3*flick,5*flick,6*flick,'#ff8191',ink,1.3)
+   const open=5*tease+10*laugh;
+   path(`M3 -31 Q16 -25 31 -33 C28 ${-20+open} 11 ${-18+open} 3 -31Z`,ink,ink,1.1);
+   path(`M6 -30 Q17 -26 28 -31 Q18 ${-23+tease*3} 6 -30Z`,'#fff2ce');
+   if(flick>0){
+    // Keep the root under the teeth, roll the tip over the lower lip.
+    local(19,-25,-.19,1,flick,()=>{
+     path('M-8 1 Q-2 -3 7 0 C9 5 9 12 3 13 C-5 14 -7 6 -8 1Z','#ee5969',ink,1.55);
+     path('M-5 5 Q0 2 7 5 Q8 12 2 12 Q-3 12 -5 5Z','#ff8990');
+     path('M0 0 Q1 2 1 6',null,'#aa334d',1.35)
+    })
+   }else if(laugh>.3){
+    path(`M11 -20 Q17 ${-21-3*laugh} 24 -21 Q18 ${-17+6*laugh} 11 -20Z`,'#e96b75')
+   }
   };
-  face(true,herColors.skin,.56+.37*tease,lift*.79,0,(elapsed>2.32&&elapsed<2.46)||blink(5.52,5.68)||blink(7.22,7.35),false,true,.24*lift,mouth)
+  face(true,herColors.skin,.56+.18*tease+.25*laugh,lift*.79,0,(elapsed>2.32&&elapsed<2.46)||blink(5.52,5.68)||blink(7.44,8.09),false,true,.24*lift,mouth)
  });
 
  const hand=[mix(196,250,reachArm),mix(307,249,reachArm)-6*Math.sin(Math.PI*reachArm)];

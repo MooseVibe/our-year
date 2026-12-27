@@ -115,6 +115,105 @@ const closing = (()=>{
   button.onclick=next;
   return {step,destroy(){clear();quietStorm();document.removeEventListener('visibilitychange',visibility)}}
  }
+ // Reuse the same element so Safari keeps its buffered byte ranges.
+ let greeting;
+ function prepareGreeting(){
+  if(greeting&&!greeting.error)return greeting;
+  greeting=document.createElement('video');
+  greeting.playsInline=true;greeting.preload='auto';
+  greeting.setAttribute('aria-label','Видео от Ильи');
+  greeting.src=keepsakes.video;
+  return greeting
+ }
+ function playGreeting(scene){
+  const clip=prepareGreeting(),button=scene.querySelector('button');
+  greeting=null;
+  scene.prepend(clip);
+  const detach=foley.followVideo(clip);
+  const ctx=foley.audioContext;
+  let disposed=false,resume=false,voice,source,offset,waiting=true;
+  writeInk(scene.querySelector('h2'),230,43);
+  const photo=new Image();photo.src=keepsakes.photo;
+  function silence(){
+   if(source){source.stop();source.disconnect();source=null}
+  }
+  // WebKit can require a fresh gesture for audible media. Reuse the unlocked
+  // story context and anchor the identical AAC track to the video clock.
+  function sync(){
+   if(!voice||disposed||waiting||clip.paused||clip.seeking||clip.ended)return;
+   const pos=clip.currentTime;
+   if(source&&Math.abs(ctx.currentTime-offset-pos)<.12)return;
+   silence();
+   if(pos>=voice.duration)return;
+   source=ctx.createBufferSource();source.buffer=voice;
+   source.connect(ctx.destination);offset=ctx.currentTime-pos;
+   source.start(0,pos)
+  }
+  async function start(){
+   if(disposed||clip.error)return;
+   if(document.hidden){resume=true;return}
+   button.hidden=true;
+   try{await clip.play();return}
+   catch(e){
+    if(disposed||e.name==='AbortError')return;
+    if(e.name==='NotAllowedError'&&!voice&&foley.audioRunning){
+     try{
+      const data=await fetch(keepsakes.voice).then(r=>r.arrayBuffer());
+      voice=await ctx.decodeAudioData(data);
+      if(disposed)return;
+      clip.muted=true;
+      if(document.hidden){resume=true;return}
+      await clip.play();return
+     }catch{voice=null;clip.muted=false}
+    }
+    if(!disposed)button.hidden=false
+   }
+  }
+  function visibility(){
+   if(document.hidden){
+    if(!clip.paused){resume=true;clip.pause()}
+   }else if(resume){resume=false;start()}
+  }
+  document.addEventListener('visibilitychange',visibility);
+  scene.onclick=e=>e.stopPropagation();
+  clip.onplaying=()=>{
+   waiting=false;sync();button.hidden=true;
+   scene.classList.add('playing')
+  };
+  clip.onseeked=()=>{if(!clip.paused&&clip.readyState>=3){waiting=false;sync()}};
+  clip.onwaiting=clip.onseeking=()=>{waiting=true;silence()};
+  clip.ontimeupdate=sync;
+  clip.onpause=()=>{
+   silence();
+   if(!clip.ended&&!resume)button.hidden=false
+  };
+  clip.onclick=()=>{if(!clip.paused)clip.pause()};
+  clip.onended=()=>{if(!disposed)go(17)};
+  button.onclick=start;
+  clip.onerror=()=>{button.textContent='К открытке';button.onclick=()=>go(17);button.hidden=false};
+  const timer=setTimeout(start,2050);
+  return ()=>{
+   disposed=true;clearTimeout(timer);detach();silence();
+   document.removeEventListener('visibilitychange',visibility);
+   clip.onended=clip.onpause=clip.onplaying=clip.onerror=null;
+   clip.onseeked=clip.onseeking=clip.onwaiting=clip.ontimeupdate=null;clip.pause()
+  }
+ }
+ function confetti(){
+  return Array.from({length:28},(_,j)=>{
+   const wide=j%7===0,star=j%3===2;
+   const color=['#ff8d89','#ff5266','#ffd890','#fff0c8'][j%4];
+   const art=star?'<path d="M150 0 Q169 110 270 127 Q167 147 150 255 Q134 146 30 127 Q134 110 150 0Z"/>':
+    '<path d="M150 244 31 132C-44 49 78-43 150 45C222-43 344 49 269 132Z"/><path opacity=".16" fill="#8e153d" d="M150 244V45C222-43 344 49 269 132Z"/>';
+   return `<svg viewBox="0 0 300 255" fill="${color}" style="left:${(j*39+4)%100}%;width:${wide?16:star?4:6+j%6}em;--tilt:${j*27%60-30}deg;--time:${14+j%8}s;--phase:-${((j*17+3)%28)/28*(14+j%8)}s">${art}</svg>`
+  }).join('')
+ }
+ function drawSticker(canvas){
+  const c=canvas.getContext('2d');
+  c.setTransform(2,0,0,2,136,112);c.lineJoin=c.lineCap='round';
+  const {head,paw}=misaPortrait(c);
+  head(false,2);paw(-25,34,.7);paw(25,34,.7)
+ }
  function render(root,i){
   root.dataset.end=i;
   const previous=i===14&&!rm.matches&&root.querySelector('.airport');
@@ -135,15 +234,26 @@ const closing = (()=>{
   const repaired=i===16&&!rm.matches&&root.querySelector('.honest.joined');
   if(i===16){
    if(!repaired)root.replaceChildren();
-   root.insertAdjacentHTML('beforeend',`<div class="outro film">${keepsakes.video?'<video playsinline controls preload="auto"></video>':'<h2>Моллюск,<br>это для тебя.</h2>'}</div>`);
+   root.insertAdjacentHTML('beforeend',`<div class="outro film">
+    <div class="dedication"><svg viewBox="0 0 300 255" aria-hidden="true">${heart}</svg><h2>Моллюск,<br>это для тебя.</h2></div>
+    <button hidden>Смотреть со звуком</button></div>`);
   }
-  if(i===17)root.innerHTML=`<div class="outro love"><div class="loveLetter">
+  const last=i===17&&!rm.matches&&root.querySelector('.film.playing video');
+  let stillFrame;
+  if(last&&last.readyState>=2){
+   stillFrame=document.createElement('canvas');
+   stillFrame.className='lastFrame';
+   stillFrame.width=last.videoWidth;stillFrame.height=last.videoHeight;
+   stillFrame.getContext('2d').drawImage(last,0,0)
+  }
+  if(i===17)root.innerHTML=`<div class="outro love"><div class="keepsakes" aria-hidden="true">${confetti()}</div><div class="loveLetter">
+   <canvas class="misa" width="272" height="230" aria-hidden="true"></canvas>
    <small>Моллюск,</small><h2>спасибо за<br>лучший год.</h2>
    <svg viewBox="0 0 300 255" role="img" aria-label="Сердце">${heart}
     ${keepsakes.photo?`<defs><clipPath id="ourPhoto">${heart}</clipPath></defs>
     <g transform="translate(150 128) scale(.93) translate(-150 -128)" clip-path="url(#ourPhoto)">
     <image class="photoReveal" href="${keepsakes.photo}" width="300" height="255" preserveAspectRatio="xMidYMid slice"/></g>`:''}</svg>
-   <b>Я тебя люблю!</b><small>Твой Илья</small></div></div>`;
+   <b>Я тебя люблю!</b><small>Твой любимец</small></div></div>`;
   const scene=root.lastElementChild;
   if(repaired){
    foley.paper('leaf');
@@ -201,21 +311,19 @@ const closing = (()=>{
    return mendHeart(scene,delay)
   }
   if(i===17){
-   foley.paper('slide');
-   foley.paperAfter('card',1750);
-   writeLines(scene.querySelector('.loveLetter'),580,54)
+   if(stillFrame){
+    scene.style.animation='none';scene.append(stillFrame);
+    stillFrame.animate([{opacity:1},{opacity:0}],560).onfinish=()=>stillFrame.remove()
+   }
+   drawSticker(scene.querySelector('.misa'));
+   writeLines(scene.querySelector('.loveLetter'),460,41)
   }
-  const video=scene.querySelector('video');
-  const unfollowVideo=video&&foley.followVideo(video);
-  if(video){
-   video.src=keepsakes.video;
-   video.onended=()=>{if(video.isConnected)go(17)};
-   video.play().catch(()=>{video.controls=true})
-  }
+  const stopGreeting=i===16&&playGreeting(scene);
   return {
    step(){return hall?.dismiss()},
-   destroy(){hall?.destroy();if(video){unfollowVideo();video.pause();video.onended=null}delete root.dataset.end}
+   destroy(){hall?.destroy();if(stopGreeting)stopGreeting();delete root.dataset.end}
   }
  }
+ render.prepareGreeting=prepareGreeting;
  return render
 })();

@@ -53,7 +53,12 @@
 .choosing .strip:enabled .socket{background:#fff8da}
 .strip.over .socket{scale:1.15;border-color:#176550;background:#dbff92!important}
 .trick{position:absolute;width:12em;pointer-events:none;z-index:6;opacity:0;filter:drop-shadow(1px 2px 1px #32163488)}
-.trick svg{display:block;width:100%}
+.trick svg{display:block;width:100%;overflow:visible}
+.complete .trick{left:50%;top:100%;translate:-50% 0;rotate:-10deg;opacity:1;width:clamp(42px,12vw,7dvh)}
+@media(prefers-reduced-motion:no-preference){
+ .complete .trick svg{animation:pointTap 1.7s ease-in-out infinite}
+ .complete .trick circle{transform-origin:20px 16px;animation:touchRing 1.7s infinite}
+}
 @media(min-aspect-ratio:1/1){
  :is(#page,#kitchenExit).thanks{--u:min(.49cqw,.81cqh)}
  :is(#page,#kitchenExit) .craft{display:grid;grid-template-columns:46% 54%;grid-template-rows:40% 18% 42%;justify-items:center}

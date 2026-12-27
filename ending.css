@@ -203,3 +203,26 @@ main:has(.kitchen) .grain{opacity:.14}
  72%{transform:translate(0,0) rotate(0) scaleX(1.02)}
  100%{opacity:1;transform:none}
 }
+
+.film video,.love .lastFrame{background:radial-gradient(ellipse,#49253c,#180f20);object-fit:contain}
+.love .lastFrame{z-index:3}
+.dedication{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:5em;background:radial-gradient(ellipse at 30% 10%,#a72c50,#381630 76%);transition:opacity .35s;pointer-events:none}
+.dedication svg{width:15em;rotate:-9deg;filter:drop-shadow(.4em .9em #601332)}
+.film.playing .dedication{opacity:0}
+.film button{position:absolute;bottom:15%;padding:1em 1.4em;border-radius:3em;background:#ffedca;color:#76223a;font-size:max(14px,3.4em)}
+.love{background:radial-gradient(ellipse at 35% 22%,#f56c70,#ba324f 56%,#76143d)}
+.keepsakes{position:absolute;inset:0;pointer-events:none}
+.keepsakes svg{position:absolute;top:calc(100% + 18em);rotate:var(--tilt);opacity:.84;filter:drop-shadow(.35em .65em #570e3338);animation:floatPaper var(--time) linear var(--phase) infinite}
+@keyframes floatPaper{
+ 0%{transform:translate(-50%,0);rotate:0deg}
+ 25%{transform:translate(-10%,calc(-25cqh - 9em)) rotate(18deg)}
+ 65%{transform:translate(-85%,calc(-65cqh - 23.4em)) rotate(-19deg)}
+ 100%{transform:translate(-50%,calc(-100cqh - 36em));rotate:0deg}
+}
+.loveLetter{position:relative}
+.loveLetter .misa{inset:auto auto -5em -3em;width:23em;height:auto;rotate:-10deg;filter:drop-shadow(0 0 .35em #fff6cd) drop-shadow(.45em .65em #58173266)}
+.loveLetter small:last-child{font-size:4.4em}
+@media(prefers-reduced-motion:reduce){
+ .keepsakes svg{animation-play-state:paused}
+ .dedication{transition:none}
+}

@@ -385,7 +385,6 @@ function memoriesScene(root, previous){
   clearTimeout(timer);clearTimeout(driftTimer);
   if(stage.dataset.phase!=='free'||points.size||document.hidden||reduced.matches)return;
   if(rolling)drift();else driftTimer=setTimeout(drift,650);
-  timer=setTimeout(tour,5000)
  }
  function manual(rolling=false){
   clearTimeout(timer);clearTimeout(driftTimer);cancelAnimationFrame(raf);stopVideo();paper?.remove();
@@ -465,7 +464,7 @@ function memoriesScene(root, previous){
   meter.innerHTML='<i></i>'.repeat(count);
   initialStops=null;
   function visit(){
-   if(!stops.length){manual(true);return}
+   if(!stops.length){if(alive)manual(true);return}
    const index=stops.shift();
    const angle=Math.random()*Math.PI*2;
    const distance=stage.dataset.phase==='unfold'?14:18;
@@ -481,6 +480,7 @@ function memoriesScene(root, previous){
    }
    approach(tile,true,()=>{
     if(stops.length)queued=prepareFrame(stops[0]);
+    else if(!navigator.connection?.saveData)closing.prepareGreeting();
     if(!globe.classList.contains("sharpGrid"))loadSharpGrid();
     const clip=video,bar=meter.children[count-stops.length-1];
     const start=performance.now(),photoMs=1550,videoSeconds=2.85;

@@ -219,7 +219,9 @@ main:has(.waitingSong) :is(nav,footer){visibility:hidden}
  .welcomePage .yearPrint:first-child~:is(.soundCue,.beginStory){animation:revealLabel .32s ease-out backwards}
  .tinyLove{animation:heartThump 1.65s infinite}
 }
-.pairPrint video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.pairPrint :is(video,img){width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.pairPrint img{position:absolute;inset:0;z-index:1}
+.pairPrint video.onFilm+img{opacity:0;transition:opacity .12s ease-out}
 .icePlay{font:600 min(3.7cqw,2.02cqh)/1 Arial,sans-serif;position:absolute;z-index:5;right:4%;top:7.5%;display:flex;align-items:center;justify-content:center;gap:.36em;color:#30468b;rotate:5deg;isolation:isolate;padding:0 1.05em;min-height:44px;pointer-events:auto;transition:scale .18s}
 .icePlay:before{content:'';position:absolute;inset:50% 0 auto;height:2.35em;translate:0 -50%;border-radius:.64em;border:.13em solid currentColor;box-sizing:border-box;z-index:-1}
 .icePlay svg{width:.86em;color:inherit}

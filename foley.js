@@ -1,11 +1,15 @@
-// Set these relative paths when the three personal files are supplied.
-const keepsakes={video:'',photo:'',song:'story-music.mp3'};
-// МАЯК X — Украсть тебя. Integrated loudness of the MP3 is -8.8 LUFS.
-const musicLevel={normal:.21,underEffect:.062,quiet:.125,underVideo:.047};
+const keepsakes={video:'for-you.mp4',voice:'for-you-voice.mp4',photo:'memories/37.webp',song:'story-music.mp3'};
+// МАЯК X — Украсть тебя. Integrated loudness of the MP3 is -9.2 LUFS.
+const musicLevel={normal:.21,underEffect:.122,quiet:.125,underVideo:.055, kitchen:.044,walk:.083};
 const foley=(()=>{
  let foregroundVideo,musicRecovery;
  let ctx,bed,musicFilter,track,noise,activePage=0,ui,duckUntil=0;
+ let openingTrack;
  function warmOpening(){
+  if(!track&&!openingTrack&&keepsakes.song&&!navigator.connection?.saveData){
+   openingTrack=new Audio(keepsakes.song);
+   openingTrack.preload='auto'
+  }
   for(const kind of ['envelope','spread','leaf'])paperClips[kind].preload='auto'
  }
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -37,7 +41,7 @@ const foley=(()=>{
      mix()
     }else if(!document.hidden&&!track?.paused)restoreAfterVideo()
    };
-   bus=ctx.createGain();bus.gain.value=1.8;
+   bus=ctx.createGain();bus.gain.value=1.13;
    const limiter=ctx.createDynamicsCompressor();
    limiter.threshold.value=-10;limiter.knee.value=6;limiter.ratio.value=10;
    limiter.attack.value=.002;limiter.release.value=.12;
@@ -46,7 +50,8 @@ const foley=(()=>{
    const data=noise.getChannelData(0);
    for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
    if(keepsakes.song){
-    track=new Audio(keepsakes.song);track.loop=true;
+    track=openingTrack&&!openingTrack.error?openingTrack:new Audio(keepsakes.song);
+    openingTrack=null;track.loop=true;
     track.addEventListener('pause',restoreAfterVideo);
     track.addEventListener('ended',()=>{
      if(track.ended){track.currentTime=0;restoreAfterVideo()}
@@ -128,8 +133,10 @@ const foley=(()=>{
   sheetSound=null;
   mix()
  }
- for(const name of ['fold','leaf','plane','crush','tear','envelope','spread','slide','card','box','count','calendar','pop','plaster']){
-  const clip=new Audio('paper-'+name+'.mp3');
+ // Rotate different takes without retiming the animation or the counters.
+ const variants={slide:0,leaf:0,card:0};
+ for(const name of ['card2','card3','slide2','slide3','leaf2','leaf3','fold','leaf','plane','crush','tear','envelope','spread','slide','card','box','count','calendar','pop','plaster']){
+  const clip=new Audio('sound/'+name+'.mp3');
   clip.preload='none';
   paperClips[name]=clip;
   clip.onplaying=()=>{if(sheetSound===clip)mix()};
@@ -146,6 +153,12 @@ const foley=(()=>{
  function paper(name){
   if(document.hidden||reduced.matches)return;
   stopPaper();
+  if(Object.hasOwn(variants,name)){
+   const take=variants[name];
+   variants[name]=(take+1)%3;
+   paperClips[name+(variants[name]?variants[name]+1:'')].preload='auto';
+   if(take)name+=take+1
+  }
   const clip=paperClips[name];
   sheetSound=clip;
   clip.currentTime=0;
@@ -166,7 +179,7 @@ const foley=(()=>{
  function mix(duration=0){
   if(!bed)return;
   const t=ctx.currentTime,g=bed.gain;
-  const base=activePage===15 ? musicLevel.quiet : musicLevel.normal;
+  const base=activePage===17 ? .15 : activePage===15 ? musicLevel.quiet : musicLevel.normal;
   if(g.cancelAndHoldAtTime)g.cancelAndHoldAtTime(t);
   else{
    const value=g.value;
@@ -176,6 +189,12 @@ const foley=(()=>{
   const underVideo=Boolean(foregroundVideo);
   const cutoff=musicFilter.frequency;
   cutoff.cancelScheduledValues(t);
+  // Hold the bed down from the dedication through the very last frame.
+  if(activePage===16){
+   cutoff.setTargetAtTime(1700,t,.24);
+   g.setTargetAtTime(.04,t,.24);
+   return
+  }
   cutoff.setTargetAtTime(underVideo?950:18000,t,underVideo ? .085 : .29);
   if(underVideo){
    g.setTargetAtTime(musicLevel.underVideo,t,.085);
@@ -183,14 +202,15 @@ const foley=(()=>{
   };
   if(sceneAudible||sheetSound&&!sheetSound.paused&&sheetSound.readyState>=2){
    const counting=sheetSound===paperClips.count||sheetSound===paperClips.calendar;
-   const paperLevel=counting ? .165 : sheetSound===paperClips.card ? .145 : .092;
-   g.setTargetAtTime(sceneAudible ? .038 : paperLevel,t,.055);
+   const short=counting||[paperClips.card,paperClips.card2,paperClips.card3,paperClips.pop].includes(sheetSound);
+   const paperLevel=short ? .161 : .133;
+   g.setTargetAtTime(sceneAudible ? (activePage===19?musicLevel.walk:musicLevel.kitchen) : Math.min(base,paperLevel),t,sceneAudible ? .21 : .072);
    return
   }
   if(duckUntil>t){
    g.setTargetAtTime(musicLevel.underEffect,t,.04);
    g.setTargetAtTime(base,duckUntil,.32)
-  }else g.setTargetAtTime(base,t,.16)
+  }else g.setTargetAtTime(base,t,.34)
  }
  function restoreAfterVideo(){
   if(!ctx||!track||document.hidden||musicRecovery!==undefined)return;
@@ -207,17 +227,23 @@ const foley=(()=>{
   recover()
  }
  // The iPhone media element has no reliable programmatic volume control.
+ // Integrated LUFS of the six local edits. Keep a little of their natural contrast.
+ const memoryLUFS={12:-30.4,14:-22.1,32:-19.4,43:-18.6,54:-30.9,55:-24.3};
  function memorySound(clip){
+  const id=clip.src.match(/memories\/(\d+)\.mp4/)?.[1];
+  const trim=10**(Math.min(4,-25.5-(memoryLUFS[id]??-25.5))/20);
   const detach=followVideo(clip);
   let source,level;
   if(ctx&&ctx.state!=='closed'&&location.protocol!=='file:'){
    level=ctx.createGain();
    source=ctx.createMediaElementSource(clip);
+   level.gain.value=trim;
    source.connect(level).connect(ctx.destination)
   }
   return {
    fade(value,seconds){
     if(!level)return;
+    value*=trim;
     const t=ctx.currentTime,g=level.gain;
     g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);
     if(seconds)g.linearRampToValueAtTime(value,t+seconds);
@@ -316,5 +342,5 @@ const foley=(()=>{
    mix(.42);note('sine',0,.29,144,53,.19);note('sine',.17,.26,126,60,.13);note('triangle',0,.17,285,156,.057);note('triangle',.17,.16,270,140,.047)
   }
  }
- return {get audioRunning(){return ctx?.state==="running"},memorySound,page,play,paper,warmOpening,paperAfter,stopPaper,sceneSound,buzz,followVideo,restoreAfterVideo,launchLetter,get ui(){return ui}}
+ return {get audioContext(){return ctx},get audioRunning(){return ctx?.state==="running"},memorySound,page,play,paper,warmOpening,paperAfter,stopPaper,sceneSound,buzz,followVideo,restoreAfterVideo,launchLetter,get ui(){return ui}}
 })();

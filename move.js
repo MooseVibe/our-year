@@ -110,32 +110,7 @@ function movingDay(root,showCount){
    })
   })
  }
- function head(blink,look,meow=0){
-  path('M-43 -4L-43 -48Q-42 -54 -17 -31Q-2 -36 16 -31Q43 -56 43 -46L44 -5C57 43 -54 44 -43 -4Z',fur,ink,4);
-  path('M-37 -19L-37 -39L-23 -28ZM22 -28L37 -39L37 -19Z','#ff978f');
-  path('M-10 -32L-6 -17L0 -34L5 -17L12 -32Z',ink);
-  path('M-38 13Q-18 12 0 -9Q17 12 39 11Q3 43 -38 13Z',cream);
-  for(let side of [-1,1]){
-   const x=side*20;
-   if(blink)path('M'+(x-9)+' -4q9 -8 18 0',null,ink,4);
-   else{
-    oval(x,-6,12,13,'#e6f270',ink,3);oval(x+look,-6,6,11,ink);oval(x+look+2,-11,2.6,3,'white')
-   }
-   line(ink,2,side*28,8,side*56,4);line(ink,2,side*27,13,side*54,19)
-  }
-  path('M-6 5Q0 3 6 5L0 11Z','#fc787c',ink,2);
-  if(meow>.01){
-   oval(0,13+5*meow,7,7*meow,ink);
-   oval(0,13+9*meow,4,2.5*meow,'#ff8479')
-  }
-  path('M-9 13Q-5 18 0 11Q4 18 10 12',null,ink,2)
- }
- function paw(x,y,k){
-  local(x,y,0,k,k,()=>{
-   oval(0,0,17,16,cream,ink,3);oval(0,4,8,6,'#fb8984');
-   for(let j=-1;j<=1;j++)oval(j*8,-6+Math.abs(j)*3,3,4,'#fb8984')
-  })
- }
+ const {head,paw}=misaPortrait(c);
  // Keep the original spring and jump timing after the walk.
  function draw(time){
   const t=time-2.18;
@@ -266,4 +241,139 @@ function movingDay(root,showCount){
  window.addEventListener('resize',resize);rm.addEventListener('change',reduce);
  resize();start(showCount?8.53:0);
  return {step,destroy(){cancelAnimationFrame(frame);window.removeEventListener('resize',resize);rm.removeEventListener('change',reduce)}}
+}
+
+// Freeze the outgoing print before render() reuses the page for the phrase cards.
+function cutCatPrint(root){
+ const source=root.querySelector('canvas'),count=root.querySelector('.catCount');
+ if(!source||!count||count.hidden)return null;
+ const layer=document.createElement('div');
+ layer.className='catCut';layer.setAttribute('aria-hidden','true');
+ const rootWidth=root.clientWidth,rootHeight=root.clientHeight;
+ function print(){
+  const sheet=document.createElement('section');
+  sheet.className='cutSheet';
+  const copy=source.cloneNode();
+  copy.getContext('2d').drawImage(source,0,0);
+  sheet.append(copy,count.cloneNode(true));layer.append(sheet);
+  return sheet
+ }
+ const halves=[print(),print()],topSheet=print();
+ const snips=document.createElement('div');
+ snips.className='snips';
+ snips.innerHTML=`<svg viewBox="-60 -90 120 180" stroke="#30183f" stroke-width="3.6" stroke-linejoin="round">
+ ${[-1,1].map((sign,i)=>`<g transform="scale(${sign} 1)"><g class="blade">
+ <path d="M-3 17L-3 -79Q8 -73 7 -49L6 17Z" fill="${i?'#fff3ce':'#b9c7d7'}"/>
+ <path d="M-2 10V-70L2 6Z" fill="#879abb" stroke="none"/>
+ <path transform="rotate(11)" d="M-6 4H6L8 26C31 39 21 79 0 78C-24 78 -25 38 -8 27Z M-1 38C-13 39 -11 66 0 66C12 66 12 38 -1 38Z" fill-rule="evenodd" fill="${i?'#ff6458':'#ffbd36'}"/>
+ </g></g>`).join('')}
+ <circle r="8" fill="#ffcc59"/><path d="M-3 2L3 -2" stroke-linecap="round"/></svg>`;
+ layer.append(snips);document.querySelector('main').append(layer);
+ return ()=>{
+  const words=document.querySelector('#words');
+  const blades=snips.querySelectorAll('.blade');
+  const W=rootWidth,H=rootHeight,unit=snips.offsetWidth/120;
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const sweep=1030,release=425;
+  const bend=Math.min(.105*W,.068*H);
+  // The moving contact point and both paper edges sample the very same curve.
+  function cutX(y){
+   const s=y/H;
+   return W*.5+bend*(.83*Math.sin(2.4*Math.PI*s-.8)+.24*Math.sin(5*Math.PI*s+.4))
+  }
+  const edges=document.createElement('canvas');
+  edges.width=W*d;edges.height=H*d;
+  const g=edges.getContext('2d');
+  g.scale(d,d);layer.insertBefore(edges,snips);
+  const rise=words.animate([{transform:'scale(.86)',opacity:.66},{transform:'scale(1.016)',opacity:1,offset:.83},{transform:'scale(1)',opacity:1}],
+   {duration:sweep+release,easing:'ease-in-out',fill:'backwards'});
+  let frame,done=false;
+  const start=performance.now();
+  function clear(){
+   if(done)return;
+   done=true;cancelAnimationFrame(frame);
+   rise.oncancel=null;rise.cancel();layer.remove();
+   window.removeEventListener('resize',clear)
+  }
+  function tick(now){
+   const elapsed=now-start;
+   if(elapsed>=sweep+release){clear();return}
+   const u=clamp(elapsed/sweep);
+   // Advance further on each closing stroke, without backing up as the blades open.
+   const phase=u*6*Math.PI*2;
+   const advance=u-.46*Math.sin(phase)/(12*Math.PI);
+   const y=H-(H+unit*100)*advance,tip=Math.max(0,y);
+   const x=cutX(y),angle=Math.atan2(cutX(y-4)-cutX(y+4),8);
+   const jaw=16+8*Math.cos(phase);
+   const heel=unit*3/Math.sin(jaw*Math.PI/180);
+   snips.style.transform=`translate(${x}px,${y}px) rotate(${angle}rad) translateY(${heel}px)`;
+   for(const blade of blades)blade.setAttribute('transform','rotate('+jaw+')');
+   // Keep everything above the bite intact. Below it each half bends away
+   // from the moving hinge, so the gap grows from the bottom on the first snip.
+   const split=clamp((elapsed-sweep*H/(H+unit*100))/(release+sweep*unit*100/(H+unit*100)));
+   const glide=split*split*(1.8-.8*split);
+   const spread=Math.min(.34,.21*W/H+.05);
+   topSheet.style.clipPath=`inset(0 0 ${Math.max(0,H-tip-.75)}px 0)`;
+   if(!tip)topSheet.hidden=true;
+   g.clearRect(0,0,W,H);
+   const samples=Math.max(1,Math.ceil((H-tip)/10));
+   const points=[];
+   for(let j=0;j<=samples;j++){
+    const v=tip+(H-tip)*j/samples;
+    points.push([cutX(v),v])
+   }
+   halves.forEach((part,i)=>{
+    const sign=i?1:-1,outer=i?W:0;
+    const drift=sign*glide*W*.67,fall=glide*H*(i?.12:.18);
+    const shear=sign*(spread+glide*.11);
+    const offset=drift-shear*tip;
+    part.style.clipPath='polygon('+outer+'px '+tip+'px,'+points.map(([a,b])=>a.toFixed(2)+'px '+b.toFixed(2)+'px').join(',')+','+outer+'px '+H+'px)';
+    part.style.transform=`matrix(1,0,${shear},1,${offset},${fall})`;
+    // Thin exposed paper fibres and a soft cast shadow only on the cut portion.
+    const edge=new Path2D();
+    for(const [a,b] of points)edge.lineTo(a+shear*b+offset,b+fall);
+    g.save();g.shadowBlur=9*d;g.shadowColor='#150722b0';g.shadowOffsetX=-sign*3*d;
+    g.strokeStyle='#fff1c7';g.lineWidth=1.65;g.stroke(edge);
+    g.shadowColor='transparent';g.translate(sign*2.5,0);
+    g.strokeStyle='#ffdcc241';g.lineWidth=3.5;g.stroke(edge);g.restore()
+   });
+   frame=requestAnimationFrame(tick)
+  }
+  rise.oncancel=clear;
+  window.addEventListener('resize',clear);
+  foley.paper('tear');
+  tick(start);
+  return clear
+ }
+}
+
+function misaPortrait(c){
+ const {ink,cream,local,path,oval,line}=paperPen(c),fur='#585676';
+ function head(blink,look,meow=0){
+  path('M-43 -4L-43 -48Q-42 -54 -17 -31Q-2 -36 16 -31Q43 -56 43 -46L44 -5C57 43 -54 44 -43 -4Z',fur,ink,4);
+  path('M-37 -19L-37 -39L-23 -28ZM22 -28L37 -39L37 -19Z','#ff978f');
+  path('M-10 -32L-6 -17L0 -34L5 -17L12 -32Z',ink);
+  path('M-38 13Q-18 12 0 -9Q17 12 39 11Q3 43 -38 13Z',cream);
+  for(let side of [-1,1]){
+   const x=side*20;
+   if(blink)path('M'+(x-9)+' -4q9 -8 18 0',null,ink,4);
+   else{
+    oval(x,-6,12,13,'#e6f270',ink,3);oval(x+look,-6,6,11,ink);oval(x+look+2,-11,2.6,3,'white')
+   }
+   line(ink,2,side*28,8,side*56,4);line(ink,2,side*27,13,side*54,19)
+  }
+  path('M-6 5Q0 3 6 5L0 11Z','#fc787c',ink,2);
+  if(meow>.01){
+   oval(0,13+5*meow,7,7*meow,ink);
+   oval(0,13+9*meow,4,2.5*meow,'#ff8479')
+  }
+  path('M-9 13Q-5 18 0 11Q4 18 10 12',null,ink,2)
+ }
+ function paw(x,y,k){
+  local(x,y,0,k,k,()=>{
+   oval(0,0,17,16,cream,ink,3);oval(0,4,8,6,'#fb8984');
+   for(let j=-1;j<=1;j++)oval(j*8,-6+Math.abs(j)*3,3,4,'#fb8984')
+  })
+ }
+ return {head,paw}
 }

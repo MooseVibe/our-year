@@ -131,7 +131,7 @@ function thanksGame(root,flight){
   const r=el.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]
  }
  function demo(delay){
-  if(rm.matches||hint.hidden)return;
+  if(rm.matches||hint.hidden||solved===2)return;
   const [x,y]=center(sources[0]);
   const [u,v]=center(root.querySelector('.strips'));
   const r=craft.getBoundingClientRect();
@@ -188,7 +188,9 @@ function thanksGame(root,flight){
     const dy=old[n][1]-center(piece)[1];
     motion(piece,[{translate:'0 '+dy+'px'},{translate:'0 0'}],450)
    });
-   hint.hidden=true;
+   hint.removeAttribute('style');
+   hint.hidden=false;
+   motion(hint,[{opacity:0},{opacity:1}],250,500);
    motion(guide,[{scale:.5,rotate:'-8deg'},{scale:1.14},{scale:1}],460)
   }
  }

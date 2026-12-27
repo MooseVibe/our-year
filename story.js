@@ -168,7 +168,7 @@ function stopPhraseDemo(){
  clearTimeout(demoTimer);
  phraseHand?.remove();phraseHand=null
 }
-function showFirstPhrase(){
+function showFirstPhrase(lead){
  if(demoSeen)return;
  const first=$('.speech'),words=$('#words');
  function reveal(){
@@ -202,22 +202,23 @@ function showFirstPhrase(){
      if(phraseHand===hand)stopPhraseDemo()
     }
   }
- },1140)
+ },1140+lead)
 }
-function showPhrases(){
- foley.paperAfter('spread',190);
+function showPhrases(lead=0){
+ if(!lead)foley.paperAfter('spread',190);
  const words=$('#words');
  words.classList.remove('explored');
- writeLines($('#intro'),50);
+ writeLines($('#intro'),50+lead);
  all('.speech').forEach((el,j)=>{
   el.expand(false);
-  const delay=195+j*115;
+  // When cutting upwards, the bottom card is the first one exposed.
+  const delay=lead ? 45+(4-j)*147 : 195+j*115;
   writeInk(el.querySelector('b'),delay+105,23);
   motion(el,[{opacity:0,translate:(j%2?'48%':'-48%')+' 10%',scale:.72},
    {opacity:1,translate:'0 0',scale:1.04,offset:.78},{scale:1}],385,delay);
   motion(el.querySelector('strong'),[{scale:0},{scale:1.16},{scale:1}],280,delay+230)
  });
- showFirstPhrase()
+ showFirstPhrase(lead)
 }
 function motion(el,frames,duration,delay=0){if(!rm.matches)el.animate(frames,{duration,delay,fill:'backwards',easing:'cubic-bezier(.2,.8,.25,1)'})}
 document.addEventListener('touchstart',e=>start=!e.target.closest('.cutout,.mend,.memoryStage,video,input,label')&&e.touches.length===1?e.touches[0]:null,{passive:true});
@@ -228,7 +229,7 @@ $('main').addEventListener('touchmove',e=>{
 document.addEventListener('touchcancel',()=>start=null);
 document.addEventListener('touchcancel',()=>{start=null},{passive:true});
 document.addEventListener('touchend',e=>{if(!start)return;let dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY;start=null;if(Math.abs(dx)>44&&Math.abs(dx)>Math.abs(dy)*1.3){e.preventDefault();dx<0?next():back()}},{passive:false});
-let page=['#memories','#film'].includes(location.hash)?18:location.hash==='#kitchen'?12:location.hash==='#messages'?3:location.hash==='#heart'?15:location.hash==='#arrival'?14:location.hash==='#flight'?11:location.hash==='#video'?16:location.hash==='#love'?17:location.hash==='#thanks'?10:location.hash==='#phrases'?8:location.hash==='#turnik'?9:location.hash==='#days'?4:location.hash==='#move'?5:1,turn=0;
+let page=['#memories','#film'].includes(location.hash)?18:location.hash==='#kitchen'?12:location.hash==='#messages'?3:location.hash==='#heart'?15:location.hash==='#arrival'?14:location.hash==='#flight'?11:location.hash==='#video'?16:location.hash==='#love'?17:location.hash==='#walk'?19:location.hash==='#thanks'?10:location.hash==='#phrases'?8:location.hash==='#turnik'?9:location.hash==='#days'?4:location.hash==='#move'?5:1,turn=0;
 const view=$('#page'),cream='#fff0c8',gold='#ffd651',ink='#301642',pink='#ff6889';
 const palette=['','#9f2367 #441344','#483eaf #191544','','#228585 #10344b','#bd3837 #63204c','#21714d #103f43','#d6444f #89234d','','#3851b7 #20205b','#ac3463 #531439','#6e43b5 #2d1847','#008a95 #074d64','#743795 #301548','#365191 #281848','#33294e #1e132e','#951c40 #4c1026','#542458 #241237'];
 const path=(d,f)=>'<path d="'+d+'" fill="'+f+'" stroke="#fff4cc66" stroke-width=".8"/>';
@@ -254,14 +255,16 @@ function edge(type){
  return '<svg class="edge" aria-hidden="true" viewBox="0 0 400 600" preserveAspectRatio="none">'+waves+'<g transform="rotate(180 200 300)">'+waves+'</g></svg>'
 }
 const burst=(n,r,s,f)=>group(path('M'+repeat(n*2,i=>{let a=i*Math.PI/n,l=i%2?s:r;return (200+l*Math.cos(a))+','+(160+l*Math.sin(a))+' '})+'Z',f));
-const order=[1,2,3,4,5,8,9,10,12,11,14,15,18,16,17];
-const names='Итоги года|Январь|А кто писал больше?|Кто первый|Очередной переезд|Топ любимых фраз|Турничковый эффект|Благодарность|Шиша на кухне|Рекорд сообщений|Встреча в аэропорту|Непростой год|И ещё было много-много всего|Видео|Спасибо за лучший год'.split('|');
+const order=[1,2,3,4,5,8,9,19,10,12,11,14,15,18,16,17];
+const names='Итоги года|Январь|А кто писал больше?|Кто первый|Очередной переезд|Топ любимых фраз|Турничковый эффект|Встречи после работы|Благодарность|Шиша на кухне|Рекорд сообщений|Встреча в аэропорту|Непростой год|И ещё было много-много всего|Видео|Спасибо за лучший год'.split('|');
 names.forEach((s,j)=>{let b=document.createElement('button');b.ariaLabel=s;b.onclick=()=>go(order[j]);$('nav div').append(b)});
 function indicators(i){
  $('#back').hidden=i===1;$('#next').hidden=i===17;
  $('#num').textContent=String(order.indexOf(i)+1).padStart(2,'0')+' / '+order.length;
  all('nav button').forEach((el,j)=>{el.classList.toggle('done',j<order.indexOf(i));if(order[j]===i)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current')});
 }
+const walk=$('#walk'),walkRoot=walk.attachShadow({mode:'open'});
+const walkAudio=new URL('approach.mp3',document.querySelector('script[src*="night-walk/night.js"]').src).href;
 const court=$('#turnik'),stageRoot=court.attachShadow({mode:'open'});
 let game=null,fromCount=false,stopIntro,firstVisit=page===1;
 function photoBooth(){
@@ -312,7 +315,10 @@ function flyLetter(){
  splash.className='welcomePage';
  const animateBooth=!rm.matches;
  splash.innerHTML=`${animateBooth?photoBooth():''}<div class="yearPrint">
-  <div class="pairPrint"><video src="cover-mobile.mp4" poster="cover-still.jpg" loop muted playsinline preload="none" aria-label="Мы вдвоём в фотобудке"></video></div>
+  <div class="pairPrint">
+   <video src="cover-mobile.mp4" poster="cover-still.jpg" loop muted playsinline preload="none" aria-label="Мы вдвоём в фотобудке"></video>
+   <img src="cover-still.jpg" fetchpriority="high" alt="">
+  </div>
   <strong>Наш год</strong>
   <span>2026</span>
  </div>
@@ -322,9 +328,20 @@ function flyLetter(){
  foley.warmOpening();
  const clip=splash.querySelector('video');
  clip.muted=true;
+ const canPlay=()=>!rm.matches&&!navigator.connection?.saveData&&!/2g$/.test(navigator.connection?.effectiveType||'');
+ if(canPlay())clip.preload='auto';
  const startCover=()=>{
-  const connection=navigator.connection;
-  if(splash.isConnected&&!splash.inert&&!rm.matches&&!connection?.saveData&&!/2g$/.test(connection?.effectiveType||''))clip.play().catch(()=>{})
+  if(!splash.isConnected||splash.inert||!canPlay())return;
+  // Keep a separate print over the video while the mobile compositor swaps layers.
+  const reveal=()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+   if(clip.isConnected&&!clip.paused&&clip.readyState>=2)clip.classList.add('onFilm')
+  }));
+  clip.addEventListener('error',()=>clip.classList.remove('onFilm'),{once:true});
+  clip.addEventListener('playing',()=>{
+   if(clip.requestVideoFrameCallback)clip.requestVideoFrameCallback(reveal);
+   else reveal()
+  },{once:true});
+  clip.play().catch(()=>{})
  };
  if(animateBooth){
   const scene=splash.querySelector('.boothScene');
@@ -360,8 +377,8 @@ function render(continueLetter=false,flight=null,previous=null){
  view.classList.toggle('moving',i===5);
  view.classList.toggle('thanks',i===10);
  $('main').classList.toggle('worktop',i===10);
- view.hidden=i===3||i===4||i===8||i===9;canvas.hidden=i!==3&&i!==8;
- court.hidden=i!==9;
+ view.hidden=i===3||i===4||i===8||i===9||i===19;canvas.hidden=i!==3&&i!==8;
+ court.hidden=i!==9;walk.hidden=i!==19;
  $('main').classList.toggle('court',i===9);
  if(game){game.destroy();game=null}
  $('#days').hidden=i!==4;
@@ -369,14 +386,23 @@ function render(continueLetter=false,flight=null,previous=null){
  indicators(i);
  if(i===12){game=kitchenScene(view,previous);return}
  if(i===14||i===15)prepareMemoryGrid();
+ if(i===2&&!navigator.connection?.saveData)document.querySelector('.rinkWindow video').preload='metadata';
  if(i===18){game=memoriesScene(view,previous);return}
+ if(i===19){
+  view.replaceChildren();
+  walkRoot.innerHTML=nightLayout;
+  if(flight)launchPark(flight);
+  game=mountNightWalk(walkRoot,{flight,delay:flight?1450:0,next:()=>go(10),
+   audio:walkAudio,context:()=>foley.audioContext,duck:foley.sceneSound});
+  return
+ }
  if(i>=11){game=closing(view,i);return}
  if(i===10){game=thanksGame(view,flight);return}
  if(i===5){game=movingDay(view,fromCount);return}
  if(i===4){view.replaceChildren();dayScore.prepare();return}
  if(i===9){
   view.replaceChildren();
-  game=mountTurnik(stageRoot,()=>go(10));
+  game=mountTurnik(stageRoot,()=>go(19));
   return
  }
  if(view.hidden){view.innerHTML='';draw(i===3?0:1);return}
@@ -551,12 +577,12 @@ function revealPark(){
  };
  animations.at(-1).onfinish=curtain.oncancel=clearChat
 }
-let closeHinge;
+let closeHinge,clearCut;
 function go(i){
  if(i===page||!order.includes(i)||rinkClip.active)return;
  foley.stopPaper();
  if(page===8)stopPhraseDemo();
- stopIntro?.();clearChat?.();closeHinge?.();
+ clearCut?.();clearCut=null;stopIntro?.();clearChat?.();closeHinge?.();
  if(page===4&&i!==3)score.reset();
  if(i===2){letterStage=page===3?1:.5;letterOpenedAt=performance.now()}
  else letterOpenedAt=-Infinity;
@@ -610,7 +636,8 @@ function go(i){
   previous.setAttribute('aria-hidden','true');
   previous.append(view.firstElementChild.cloneNode(true));
  }
- const folding=prev===9&&i===10&&!rm.matches;
+ const cut=prev===5&&i===8&&!rm.matches?cutCatPrint(view):null;
+ const folding=prev===9&&i===19&&!rm.matches;
  if(folding)foley.paper('plane');
  const flight=folding?foldPark(stageRoot.querySelector('#art')):null;
  fromCount=prev===8;
@@ -635,7 +662,7 @@ function go(i){
  }
  if(i>=10)return;
  if(i===5)return;
- if(i===8){showPhrases();return}
+ if(i===8){showPhrases(cut?420:0);clearCut=cut?.();return}
  if(i<=2||rm.matches)return;
  if(i===9){
   if(prev===8){revealPark();return}
@@ -679,6 +706,7 @@ $('main').addEventListener('click',e=>{
  if(e.target.closest('nav,footer')||$('#first').style.pointerEvents==='none')return;
  if(page===2&&letterStage===.75&&!crush.active){next();return}
  if(page===4&&$('#dayTap').disabled)return;
+ if(page===19)return;
  if(page===3||page===4){next();return}
  if(page===10){game.blank();return}
  if(page===15||page===16)next();else if(e.clientX<w*.24)back();else next()

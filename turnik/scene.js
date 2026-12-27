@@ -59,6 +59,12 @@ root.innerHTML=turnikStage;
 if(embedded)root.querySelector('style').textContent+=`
  main{height:100%;text-align:left}
  #track,#back{display:none}
+ .finishTap{position:absolute;left:50%;bottom:7%;translate:-50% 0;width:clamp(42px,12vw,7dvh);rotate:-10deg;pointer-events:none;filter:drop-shadow(0 3px 1px #43103980)}
+ .finishTap svg{display:block;width:100%;overflow:visible}
+ @media(prefers-reduced-motion:no-preference){
+  .finishTap svg{animation:point 1.55s infinite}
+  .finishTap circle{transform-origin:20px 16px;animation:ping 1.55s infinite}
+ }
  h1.fact{top:max(56px,8.2%)}
  h1.voice{top:max(56px,8.5%)}
 `;
@@ -198,6 +204,14 @@ function person(g,x,y,dir,grip,pull,sit,walk,smile,effort,hug,kiss,bob,air=0,pro
 let counting=false;
 let stage=0,start=0,playing=false,ready=false,blink=false,px=0,py=0,tx=0,ty=0,frame=0;
 const durations=[4.6,5.45,8.9,5.1];
+const finishTap=embedded&&document.createElement('span');
+if(embedded){
+ finishTap.className='finishTap';
+ finishTap.hidden=true;
+ finishTap.setAttribute('aria-hidden','true');
+ finishTap.append(document.querySelector('#portal svg').cloneNode(true));
+ $('main').append(finishTap)
+}
 const head=$('h1'),next=$('#next'),back=$('#back');
 const intro=head.innerHTML;
 let letters;
@@ -254,7 +268,9 @@ function draw(now=performance.now()){
   if(stage===0||stage===2)return enter(stage+1);
   playing=false;next.hidden=stage===3;t=durations[stage]
  }
+ const wasReady=ready;
  ready=stage===3&&t>=4.05;
+ if(embedded&&ready!==wasReady)finishTap.hidden=!ready;
  // Reduced motion keeps the reading pauses, using still poses.
  if(rm.matches&&playing){
   if(stage===1)t=t<.82?.4:t<2.54?1.12:t<4.7?2.88:5.45;
