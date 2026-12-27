@@ -33,7 +33,7 @@ function kitchenScene(root,previous){
  button.onclick=next;
  let statsAt=-Infinity;
  const stopTransition=previous?enterKitchen(root,previous):null;
- const stopScene=animateKitchen(scene,button);
+ const animation=animateKitchen(scene,button);
  function step(dir){
   if(dir>0&&!stats.hidden&&performance.now()-statsAt<600)return true;
   if((dir>0)===!stats.hidden)return false;
@@ -55,15 +55,21 @@ function kitchenScene(root,previous){
   }
   return true
  }
- return {step,destroy(){stopTransition?.();stopScene()}}
+ return {step,skip(){
+  if(!stats.hidden){statsAt=-Infinity;return false}
+  if(button.disabled)animation.finish();
+  return step(1)
+ },destroy(){stopTransition?.();animation.destroy()}}
 }
 
 function enterKitchen(root,sheet){
  foley.paper('fold');
- // Reflect the underside of the notebook across the moving crease x + y = distance.
+ // Reflect the underside of the outgoing map across the moving crease x + y = distance.
  const reverse=document.createElement('div');
  reverse.className='kitchenFold';
- root.append(sheet,reverse);
+ // Keep the shadow tree in place so the canvases and the paused text stay intact.
+ sheet.inert=true;
+ sheet.after(reverse);
  let frame;
  const start=performance.now();
  function turn(now){
@@ -80,7 +86,9 @@ function enterKitchen(root,sheet){
  function clear(){
   cancelAnimationFrame(frame);
   reverse.remove();
-  sheet.remove()
+  sheet.style.clipPath='';
+  sheet.inert=false;sheet.hidden=true;
+  sheet.shadowRoot.replaceChildren()
  }
  turn(start);
  return clear
@@ -186,7 +194,7 @@ function animateKitchen(scene,button){
  window.addEventListener('resize',size);
  document.addEventListener('visibilitychange',visibility);
  rm.addEventListener('change',reduce);
- return ()=>{
+ return {finish:reduce,destroy(){
   disposed=true;
   foley.sceneSound(false);
   gestures.forEach(event=>document.removeEventListener(event,unlock,true));
@@ -195,7 +203,7 @@ function animateKitchen(scene,button){
   window.removeEventListener('resize',size);
   document.removeEventListener('visibilitychange',visibility);
   rm.removeEventListener('change',reduce)
- }
+ }}
 }
 
 function paintKitchen(canvas,elapsed){

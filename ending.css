@@ -16,7 +16,12 @@
 .film{gap:5em;background:linear-gradient(#361934,#140f21)}
 #page .film h2{font-size:7.2em}
 .film video{width:100%;height:100%;position:absolute;inset:0;background:#000;object-fit:contain}
-main:has(.film video) :is(nav,footer,.grain){visibility:hidden}
+main:has(.film) .grain,main:has(.film.playing:not(.paused)) :is(nav,footer){visibility:hidden}
+.film.playing.paused:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#180f208f,transparent 22%,transparent 64%,#180f20ae)}
+.film button.resumeFilm{z-index:1;inset:50% auto auto 50%;translate:-50% -50%;padding:0;width:clamp(56px,17em,78px);aspect-ratio:1;background:none;filter:drop-shadow(0 3px 0 #84233b) drop-shadow(0 4px 8px #180f2055)}
+.resumeFilm svg{display:block;width:100%;rotate:-5deg}
+.resumeFilm:active{scale:.93}
+.film video{cursor:pointer}
 .love{background:radial-gradient(ellipse at top left,#df4e60,#741844)}
 .loveLetter{rotate:-3deg;padding:10em 4em;background:repeating-linear-gradient(transparent 0 6.9em,#d4a87f49 6.9em 7em),#fff2d3}
 .loveLetter:before{content:'';position:absolute;top:-4em;left:27%;width:46%;height:10em;rotate:7deg;background:#ffcf67cf}
@@ -154,8 +159,8 @@ main:has(.film video) :is(nav,footer,.grain){visibility:hidden}
 .withStats .kitchenScene{opacity:.29;scale:1.055}
 .kitchenStats{background:#19152271;z-index:3}
 .withStats .kitchenTap{visibility:hidden}
-#page #kitchenExit{position:absolute;inset:0;z-index:7;pointer-events:none;overflow:hidden;container-type:size}
-#kitchenExit>*{position:absolute}
+#walk[inert]{z-index:1;pointer-events:none}
+main>.kitchenFold{z-index:2}
 .kitchenList{width:80em;max-width:88cqw;rotate:-3deg;padding:5em 6em;color:#36243d;background:repeating-linear-gradient(#fff1ce 0 calc(8em - 1px),#d7bd9b calc(8em - 1px) 8em);box-shadow:1em 1.4em #b47e5e,1em 3em 4em #261926aa}
 .outro .kitchenList small{color:#805361}
 #page .kitchenList h2{font-size:17em;color:#aa3f59;text-shadow:none;line-height:1.06}
@@ -208,7 +213,7 @@ main:has(.kitchen) .grain{opacity:.14}
 .love .lastFrame{z-index:3}
 .dedication{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:5em;background:radial-gradient(ellipse at 30% 10%,#a72c50,#381630 76%);transition:opacity .35s;pointer-events:none}
 .dedication svg{width:15em;rotate:-9deg;filter:drop-shadow(.4em .9em #601332)}
-.film.playing .dedication{opacity:0}
+.film.playing .dedication,.film.paused .dedication{opacity:0}
 .film button{position:absolute;bottom:15%;padding:1em 1.4em;border-radius:3em;background:#ffedca;color:#76223a;font-size:max(14px,3.4em)}
 .love{background:radial-gradient(ellipse at 35% 22%,#f56c70,#ba324f 56%,#76143d)}
 .keepsakes{position:absolute;inset:0;pointer-events:none}

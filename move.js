@@ -240,7 +240,16 @@ function movingDay(root,showCount){
  }
  window.addEventListener('resize',resize);rm.addEventListener('change',reduce);
  resize();start(showCount?8.53:0);
- return {step,destroy(){cancelAnimationFrame(frame);window.removeEventListener('resize',resize);rm.removeEventListener('change',reduce)}}
+ function skip(){
+  if(!departed&&cue.hidden){pauseAtBoxes();return true}
+  if(departed&&clock<7.86){
+   start(8.53);
+   count.getAnimations({subtree:true}).forEach(a=>{if(a.effect.getComputedTiming().endTime!==Infinity)a.finish()});
+   return true
+  }
+  return false
+ }
+ return {step,skip,destroy(){cancelAnimationFrame(frame);window.removeEventListener('resize',resize);rm.removeEventListener('change',reduce)}}
 }
 
 // Freeze the outgoing print before render() reuses the page for the phrase cards.

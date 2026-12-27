@@ -221,7 +221,7 @@ function showPhrases(lead=0){
  showFirstPhrase(lead)
 }
 function motion(el,frames,duration,delay=0){if(!rm.matches)el.animate(frames,{duration,delay,fill:'backwards',easing:'cubic-bezier(.2,.8,.25,1)'})}
-document.addEventListener('touchstart',e=>start=!e.target.closest('.cutout,.mend,.memoryStage,video,input,label')&&e.touches.length===1?e.touches[0]:null,{passive:true});
+document.addEventListener('touchstart',e=>start=!e.target.closest('.mend,.memoryStage,video,input,label')&&e.touches.length===1?e.touches[0]:null,{passive:true});
 // Some WebKit versions still rubber-band a fixed page on a one-finger gesture.
 $('main').addEventListener('touchmove',e=>{
  if(e.cancelable&&e.touches.length===1&&!e.target.closest('video,input,label'))e.preventDefault()
@@ -229,7 +229,7 @@ $('main').addEventListener('touchmove',e=>{
 document.addEventListener('touchcancel',()=>start=null);
 document.addEventListener('touchcancel',()=>{start=null},{passive:true});
 document.addEventListener('touchend',e=>{if(!start)return;let dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY;start=null;if(Math.abs(dx)>44&&Math.abs(dx)>Math.abs(dy)*1.3){e.preventDefault();dx<0?next():back()}},{passive:false});
-let page=['#memories','#film'].includes(location.hash)?18:location.hash==='#kitchen'?12:location.hash==='#messages'?3:location.hash==='#heart'?15:location.hash==='#arrival'?14:location.hash==='#flight'?11:location.hash==='#video'?16:location.hash==='#love'?17:location.hash==='#walk'?19:location.hash==='#thanks'?10:location.hash==='#phrases'?8:location.hash==='#turnik'?9:location.hash==='#days'?4:location.hash==='#move'?5:1,turn=0;
+let page=['#memories','#film'].includes(location.hash)?18:location.hash==='#kitchen'?12:location.hash==='#messages'?3:location.hash==='#heart'?15:location.hash==='#arrival'?14:location.hash==='#flight'?11:location.hash==='#video'?16:location.hash==='#love'?17:location.hash==='#walk'?19:location.hash==='#thanks'?12:location.hash==='#phrases'?8:location.hash==='#turnik'?9:location.hash==='#days'?4:location.hash==='#move'?5:1,turn=0;
 const view=$('#page'),cream='#fff0c8',gold='#ffd651',ink='#301642',pink='#ff6889';
 const palette=['','#9f2367 #441344','#483eaf #191544','','#228585 #10344b','#bd3837 #63204c','#21714d #103f43','#d6444f #89234d','','#3851b7 #20205b','#ac3463 #531439','#6e43b5 #2d1847','#008a95 #074d64','#743795 #301548','#365191 #281848','#33294e #1e132e','#951c40 #4c1026','#542458 #241237'];
 const path=(d,f)=>'<path d="'+d+'" fill="'+f+'" stroke="#fff4cc66" stroke-width=".8"/>';
@@ -255,8 +255,8 @@ function edge(type){
  return '<svg class="edge" aria-hidden="true" viewBox="0 0 400 600" preserveAspectRatio="none">'+waves+'<g transform="rotate(180 200 300)">'+waves+'</g></svg>'
 }
 const burst=(n,r,s,f)=>group(path('M'+repeat(n*2,i=>{let a=i*Math.PI/n,l=i%2?s:r;return (200+l*Math.cos(a))+','+(160+l*Math.sin(a))+' '})+'Z',f));
-const order=[1,2,3,4,5,8,9,19,10,12,11,14,15,18,16,17];
-const names='Итоги года|Январь|А кто писал больше?|Кто первый|Очередной переезд|Топ любимых фраз|Турничковый эффект|Встречи после работы|Благодарность|Шиша на кухне|Рекорд сообщений|Встреча в аэропорту|Непростой год|И ещё было много-много всего|Видео|Спасибо за лучший год'.split('|');
+const order=[1,2,3,4,5,8,9,19,12,11,14,15,18,16,17];
+const names='Итоги года|Январь|А кто писал больше?|Кто первый|Очередной переезд|Топ любимых фраз|Турничковый эффект|Встречи после работы|Шиша на кухне|Рекорд сообщений|Встреча в аэропорту|Непростой год|И ещё было много-много всего|Видео|Спасибо за лучший год'.split('|');
 names.forEach((s,j)=>{let b=document.createElement('button');b.ariaLabel=s;b.onclick=()=>go(order[j]);$('nav div').append(b)});
 function indicators(i){
  $('#back').hidden=i===1;$('#next').hidden=i===17;
@@ -375,12 +375,11 @@ function render(continueLetter=false,flight=null,previous=null){
  let i=page;foley.page(i);
  view.classList.toggle('post',i<=2);
  view.classList.toggle('moving',i===5);
- view.classList.toggle('thanks',i===10);
- $('main').classList.toggle('worktop',i===10);
  view.hidden=i===3||i===4||i===8||i===9||i===19;canvas.hidden=i!==3&&i!==8;
- court.hidden=i!==9;walk.hidden=i!==19;
+ court.hidden=i!==9;
  $('main').classList.toggle('court',i===9);
- if(game){game.destroy();game=null}
+ if(game){game.destroy(previous===walk);game=null}
+ walk.hidden=i!==19&&previous!==walk;
  $('#days').hidden=i!==4;
  $('#first').hidden=i!==3;$('#words').hidden=i!==8;
  indicators(i);
@@ -392,12 +391,11 @@ function render(continueLetter=false,flight=null,previous=null){
   view.replaceChildren();
   walkRoot.innerHTML=nightLayout;
   if(flight)launchPark(flight);
-  game=mountNightWalk(walkRoot,{flight,delay:flight?1450:0,next:()=>go(10),
+  game=mountNightWalk(walkRoot,{flight,delay:flight?1450:0,next:()=>go(12),
    audio:walkAudio,context:()=>foley.audioContext,duck:foley.sceneSound});
   return
  }
  if(i>=11){game=closing(view,i);return}
- if(i===10){game=thanksGame(view,flight);return}
  if(i===5){game=movingDay(view,fromCount);return}
  if(i===4){view.replaceChildren();dayScore.prepare();return}
  if(i===9){
@@ -593,10 +591,12 @@ function go(i){
  if(page===3&&i===4)foley.paper('spread');
  let prev=page,dir=Math.sign(order.indexOf(i)-order.indexOf(prev));page=i;cancelAnimationFrame(raf);canvas.style.cssText='';
  // Keep the winner's pose and confetti until the overlay fades out.
+ const peel=prev===19&&i===12&&!rm.matches;
  const swing=page===5&&prev===4&&!rm.matches;
  const days=$('#days');
  const carryRace=prev===3&&i===4&&!rm.matches&&$('#race').classList.contains('celebrating');
  document.getAnimations().forEach(a=>{
+  if(peel&&a.effect?.target?.getRootNode()===walkRoot)return;
   if(a.animationName==="numberSweep")return;
   if(swing&&days.contains(a.effect?.target))return;
   if(!carryRace||!$('#first').contains(a.effect?.target))a.cancel()
@@ -619,17 +619,7 @@ function go(i){
   }
   foley.paper('crush');indicators(i);crush.play(i===3);return
  }
- let previous=null;
- if(prev===10&&i===12&&!rm.matches){
-  previous=view.cloneNode(true);
-  previous.id='kitchenExit';
-  previous.inert=true;
-  previous.setAttribute('aria-hidden','true');
-  const originals=view.querySelectorAll('canvas');
-  previous.querySelectorAll('canvas').forEach((copy,index)=>{
-   copy.getContext('2d').drawImage(originals[index],0,0)
-  });
- }
+ let previous=peel?walk:null;
  if(prev===15&&i===18&&!rm.matches){
   previous=document.createElement('div');
   previous.className='memoryPaperExit';previous.inert=true;
@@ -698,7 +688,24 @@ function next(){
   if(letterStage<1){foley.buzz(13);letterStage+=.25;letterOpenedAt=performance.now();stationery.play(letterStage);return}
  }
  go(order[order.indexOf(page)+1])}
-$('#next').onclick=next;$('#back').onclick=back;$('#portal').onclick=next;$('#dayTap').onclick=next;
+// The forward arrow can interrupt a beat. Taps on the art keep their normal timing.
+function nextScene(){
+ if(stopIntro){view.querySelector('.beginStory')?.click();return}
+ if(rinkClip.active){rinkClip.close();return}
+ if(crush.active){crush.clear();return}
+ if(page===2){
+  letterOpenedAt=-Infinity;
+  if(stationery.value!==letterStage){stationery.play(letterStage,true);return}
+ }
+ if(page===3&&score.skip())return;
+ if(page===4&&dayScore.skip()){
+  cancelAnimationFrame(raf);canvas.hidden=true;canvas.style.cssText='';
+  $('#first').hidden=true;$('#first').style.cssText='';score.reset(true);return
+ }
+ if(game?.skip?.())return;
+ next()
+}
+$('#next').onclick=nextScene;$('#back').onclick=back;$('#portal').onclick=next;$('#dayTap').onclick=next;
 $('main').addEventListener('click',e=>{
  if(e.target.closest('label,input,video'))return;
  let button=e.target.closest('button');
@@ -708,7 +715,6 @@ $('main').addEventListener('click',e=>{
  if(page===4&&$('#dayTap').disabled)return;
  if(page===19)return;
  if(page===3||page===4){next();return}
- if(page===10){game.blank();return}
  if(page===15||page===16)next();else if(e.clientX<w*.24)back();else next()
 });
 document.addEventListener('keydown',e=>{
@@ -716,7 +722,7 @@ document.addEventListener('keydown',e=>{
  if(stopIntro&&[' ','Enter','ArrowRight'].includes(e.key)){e.preventDefault();view.querySelector('.beginStory').click();return}
  if(e.target===court&&[' ','Enter'].includes(e.key))return;
  if(e.ctrlKey||e.altKey||e.metaKey||e.repeat)return;
- let f=({ArrowRight:next,ArrowLeft:back,Home:()=>go(1),End:()=>go(17)})[e.key];
+ let f=({ArrowRight:nextScene,ArrowLeft:back,Home:()=>go(1),End:()=>go(17)})[e.key];
  if(!e.target.closest('button')&&[' ','Enter'].includes(e.key))f=next;
  if(f){e.preventDefault();f()}
 });

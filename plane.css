@@ -1,0 +1,11 @@
+.glider{position:absolute;left:50%;top:50%;z-index:3;pointer-events:none;will-change:transform;filter:drop-shadow(5px 12px 8px #311d4150)}
+.glider div{position:absolute;inset:0}
+.glider .tip{transform-origin:100% 50%;background:linear-gradient(165deg,#fffce9,#ffe08f)}
+.glider>div+div .tip{background:linear-gradient(175deg,#ff8153,#df3853)}
+.glider .foil{background:#fff7dc}
+.glider>div+div .foil{background:#ffaf26}
+.glider .foil:after{content:'';position:absolute;inset:0;background:#d5424d;clip-path:polygon(16% 32%,100% 50%,15% 52%);animation:ridge .3s .68s both}
+.glider>div+div .foil:after{background:#ad2f51;clip-path:polygon(18% 50%,100% 50%,20% 68%)}
+@keyframes ridge{from{opacity:0}to{opacity:1}}
+.glider .foil canvas{animation:sealFold .34s .64s both}
+@keyframes sealFold{to{opacity:0}}

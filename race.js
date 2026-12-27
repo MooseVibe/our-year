@@ -347,7 +347,16 @@ function makeScore(days=false){
   center=f;
   fold=1-f
  }
- return {prepare,begin,settle,reset,step,render,fly,get stage(){return stage},get fold(){return fold},get center(){return center}}
+ function skip(){
+  if(clock===stops[stage]){last=-Infinity;return false}
+  foley.stopPaper();
+  for(const node of [question,result])for(const a of node.getAnimations({subtree:true})){
+   if(a.effect.getComputedTiming().endTime!==Infinity)a.finish()
+  }
+  settle();last=-Infinity;
+  return true
+ }
+ return {prepare,begin,settle,reset,step,skip,render,fly,get stage(){return stage},get fold(){return fold},get center(){return center}}
 
 }
 const score=makeScore(),dayScore=makeScore(true);

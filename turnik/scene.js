@@ -388,7 +388,12 @@ listen(document,'visibilitychange',()=>{
 });
 resize();enter(0);
 return {
- // Intro and counting are one beat. Arrows move within card 09 first.
+ skip(){
+  if(ready||!playing)return false;
+  if(stage===1)enter(1,false);
+  else enter(Math.min(3,stage+1),stage!==3);
+  return true
+ },
  step(direction){
   if(direction<0){
    if(stage<2)return false;

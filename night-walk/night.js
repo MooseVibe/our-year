@@ -300,7 +300,7 @@ const cues=[
  [typingAt+1.015,sendSound],[typingAt+1.68,()=>puff(740,440,.023,.095)],
  [typingAt+2,()=>puff(530,760,.049,.23)]
 ];
-function play(){
+function play(jump=false){
  if(disposed)return;
  clearTimeout(delayTimer);started=true;
  if(embedded){
@@ -311,7 +311,7 @@ function play(){
  cancelAnimationFrame(raf);
  continueTap.hidden=true;
 
- const still=reduced.matches;
+ const still=reduced.matches||jump===true;
  if(still)stopEngine();
  else if(!delayedEngine&&enabled&&!document.hidden){
   engine.currentTime=0;engine.play().catch(()=>{})
@@ -365,10 +365,15 @@ if(story.delay&&!reduced.matches){
 }
 else play();
 return {
+ skip(){
+  if(started&&!continueTap.hidden)return false;
+  story.flight?.remove();play(true);story.duck(false);
+  return true
+ },
  step(direction){return direction>0&&(!started||continueTap.hidden)},
- destroy(){
+ destroy(keepSheet=false){
   disposed=true;listeners.abort();clearTimeout(delayTimer);cancelAnimationFrame(raf);
-  stopEngine();story.duck(false);story.flight?.remove();root.replaceChildren()
+  stopEngine();story.duck(false);story.flight?.remove();if(!keepSheet)root.replaceChildren()
  }
 }
 }

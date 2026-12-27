@@ -42,6 +42,14 @@ const rinkClip=(()=>{
  }
  video.onended=close;
  dialog.querySelector('button').onclick=close;
+ // The modal covers the footer, so give the rink clip its own forward arrow.
+ const skip=document.querySelector('footer #next').cloneNode(true);
+ skip.removeAttribute('id');skip.className='rinkSkip';
+ skip.setAttribute('aria-label','Пропустить видео с катка');
+ skip.onclick=close;dialog.append(skip);
+ dialog.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'){e.preventDefault();close()}
+ });
  dialog.oncancel=e=>{e.preventDefault();close()};
  return {open,close,get active(){return dialog.open},get opened(){return opened}}
 })();

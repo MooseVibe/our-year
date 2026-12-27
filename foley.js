@@ -1,4 +1,4 @@
-const keepsakes={video:'for-you.mp4',voice:'for-you-voice.mp4',photo:'memories/37.webp',song:'story-music.mp3'};
+const keepsakes={video:'for-you.mp4',voice:'for-you-voice.mp4',photo:'memories/37.webp',song:'story-outro.mp3'};
 // МАЯК X — Украсть тебя. Integrated loudness of the MP3 is -9.2 LUFS.
 const musicLevel={normal:.21,underEffect:.122,quiet:.125,underVideo:.055, kitchen:.044,walk:.083};
 const foley=(()=>{

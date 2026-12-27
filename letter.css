@@ -233,6 +233,9 @@ main:has(.waitingSong) :is(nav,footer){visibility:hidden}
 .rinkWindow video{display:block;width:100%;height:100%;object-fit:contain;border-radius:14px}
 .rinkWindow button{position:absolute;right:-12px;top:-13px;display:grid;place-items:center;width:44px;height:44px;background:#ffdb62;color:#321642;box-shadow:0 3px #c75b3b;border-radius:100%;rotate:7deg}
 .rinkWindow button svg{width:24px}
+.rinkWindow .rinkSkip{inset:auto 0 -54px auto;background:none;box-shadow:none;color:#fff7d8;rotate:0deg}
+.rinkSkip svg{width:32px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 2px #1a0b30)}
+@media(max-height:750px){.rinkWindow .rinkSkip{bottom:calc(-7svh - 4px);height:7svh}}
 @media(prefers-reduced-motion:no-preference){
  .rinkWindow[open]::backdrop{animation:nightOpen .34s both}
  .rinkWindow.folding::backdrop{animation:iceFade .32s both}

@@ -153,6 +153,9 @@ function arrivalHall(host,poster){
  };
  poster.onload=resize;
  window.addEventListener('resize',resize);resize();
- return {dismiss(){if(!close)return false;zoom.click();return true},
+ return {skip(){
+   if(close||!cue.hidden)return false;
+   started=performance.now()-6000;paint(performance.now());return true
+  },dismiss(){if(!close)return false;zoom.click();return true},
   destroy(){stopped=true;cancelAnimationFrame(frame);window.removeEventListener('resize',resize);poster.onload=null}}
 }

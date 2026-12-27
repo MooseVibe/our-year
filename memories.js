@@ -869,6 +869,11 @@ function memoriesScene(root, previous){
  });
  document.addEventListener('visibilitychange',visibility);
  return {
+  skip(){
+   if(advance){advance();return true}
+   if(['title','tour','unfold'].includes(stage.dataset.phase)){manual();return true}
+   return false
+  },
   step(){if(origin){closeDetail();return true}return false},
   destroy(){
    resetStrip();alive=false;queued=null;warmedMedia.clear();

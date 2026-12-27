@@ -90,7 +90,7 @@ const closing = (()=>{
    clear();
    scene.classList.toggle('joined',join);
    scene.classList.remove('patching','patched');
-   button.setAttribute('aria-label',join?'Перейти к видео':'Вернуть сердцу цвет');
+   button.setAttribute('aria-label',join?'Перейти к фотографиям':'Вернуть сердцу цвет');
    if(join){
     quietStorm();scene.classList.remove('faded','torn');
     const applyPatch=()=>{
@@ -113,7 +113,20 @@ const closing = (()=>{
    return true
   }
   button.onclick=next;
-  return {step,destroy(){clear();quietStorm();document.removeEventListener('visibilitychange',visibility)}}
+  function skip(){
+   if(!scene.classList.contains('joined')){
+    if(!scene.classList.contains('torn')){
+     clear();scene.classList.add('faded');showTorn();
+     return true
+    }
+    return step(1)
+   }
+   if(scene.classList.contains('patched'))return false;
+   clear();scene.classList.add('patching','patched');
+   scene.querySelectorAll('yr-ink').forEach(el=>el.getAnimations().forEach(a=>a.finish()));
+   return true
+  }
+  return {step,skip,destroy(){clear();quietStorm();document.removeEventListener('visibilitychange',visibility)}}
  }
  // Reuse the same element so Safari keeps its buffered byte ranges.
  let greeting;
@@ -149,10 +162,14 @@ const closing = (()=>{
    source.connect(ctx.destination);offset=ctx.currentTime-pos;
    source.start(0,pos)
   }
+  function controls(show){
+   button.hidden=!show;
+   scene.classList.toggle('paused',show)
+  }
   async function start(){
    if(disposed||clip.error)return;
    if(document.hidden){resume=true;return}
-   button.hidden=true;
+   controls(false);
    try{await clip.play();return}
    catch(e){
     if(disposed||e.name==='AbortError')return;
@@ -166,7 +183,7 @@ const closing = (()=>{
       await clip.play();return
      }catch{voice=null;clip.muted=false}
     }
-    if(!disposed)button.hidden=false
+    if(!disposed)controls(true)
    }
   }
   function visibility(){
@@ -177,7 +194,7 @@ const closing = (()=>{
   document.addEventListener('visibilitychange',visibility);
   scene.onclick=e=>e.stopPropagation();
   clip.onplaying=()=>{
-   waiting=false;sync();button.hidden=true;
+   waiting=false;sync();controls(false);
    scene.classList.add('playing')
   };
   clip.onseeked=()=>{if(!clip.paused&&clip.readyState>=3){waiting=false;sync()}};
@@ -185,19 +202,27 @@ const closing = (()=>{
   clip.ontimeupdate=sync;
   clip.onpause=()=>{
    silence();
-   if(!clip.ended&&!resume)button.hidden=false
+   if(!clip.ended&&!resume&&clip.paused)controls(true)
   };
-  clip.onclick=()=>{if(!clip.paused)clip.pause()};
+  clip.onclick=()=>{
+   if(!clip.paused)clip.pause();
+   else if(!button.hidden)button.click()
+  };
   clip.onended=()=>{if(!disposed)go(17)};
   button.onclick=start;
-  clip.onerror=()=>{button.textContent='К открытке';button.onclick=()=>go(17);button.hidden=false};
-  const timer=setTimeout(start,2050);
-  return ()=>{
+  clip.onerror=()=>{
+   button.classList.remove('resumeFilm');button.textContent='К открытке';
+   button.removeAttribute('aria-label');button.onclick=()=>go(17);controls(true)
+  };
+  let pending=true;
+  function begin(){pending=false;clearTimeout(timer);start()}
+  const timer=setTimeout(begin,2050);
+  return {skip(){if(!pending)return false;begin();return true},destroy(){
    disposed=true;clearTimeout(timer);detach();silence();
    document.removeEventListener('visibilitychange',visibility);
    clip.onended=clip.onpause=clip.onplaying=clip.onerror=null;
    clip.onseeked=clip.onseeking=clip.onwaiting=clip.ontimeupdate=null;clip.pause()
-  }
+  }}
  }
  function confetti(){
   return Array.from({length:28},(_,j)=>{
@@ -236,7 +261,9 @@ const closing = (()=>{
    if(!repaired)root.replaceChildren();
    root.insertAdjacentHTML('beforeend',`<div class="outro film">
     <div class="dedication"><svg viewBox="0 0 300 255" aria-hidden="true">${heart}</svg><h2>Моллюск,<br>это для тебя.</h2></div>
-    <button hidden>Смотреть со звуком</button></div>`);
+    <button class="resumeFilm" hidden aria-label="Продолжить видео">
+     <svg viewBox="0 0 60 60" aria-hidden="true"><path fill="#ffedca" d="M30 1C48 1 59 13 59 31S46 59 28 59 1 47 1 30 12 1 30 1Z"/><path fill="#8b2141" d="M23 17Q23 14 26 16L44 28Q47 30 44 32L26 44Q23 46 23 43Z"/></svg>
+    </button></div>`);
   }
   const last=i===17&&!rm.matches&&root.querySelector('.film.playing video');
   let stillFrame;
@@ -318,10 +345,19 @@ const closing = (()=>{
    drawSticker(scene.querySelector('.misa'));
    writeLines(scene.querySelector('.loveLetter'),460,41)
   }
-  const stopGreeting=i===16&&playGreeting(scene);
+  const greetingPlayer=i===16?playGreeting(scene):null;
   return {
+   skip(){
+    if(greetingPlayer)return greetingPlayer.skip();
+    if(hall)return hall.skip();
+    if(i===11){
+     const active=scene.getAnimations({subtree:true}).filter(a=>a.playState==='running'&&a.effect.getComputedTiming().endTime!==Infinity);
+     if(active.length){foley.stopPaper();active.forEach(a=>a.finish());return true}
+    }
+    return false
+   },
    step(){return hall?.dismiss()},
-   destroy(){hall?.destroy();if(stopGreeting)stopGreeting();delete root.dataset.end}
+   destroy(){hall?.destroy();greetingPlayer?.destroy();delete root.dataset.end}
   }
  }
  render.prepareGreeting=prepareGreeting;
