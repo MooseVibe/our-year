@@ -72,14 +72,18 @@ const stationery=(()=>{
  function print(group,f){
   const v=Math.max(0,Math.min(1,f));
   if(v===group.last)return;
-  group.last=v;
+  const prior=group.last;group.last=v;
   const span=Math.min(4,group.units.length*.3);
-  group.units.forEach((el,i)=>{
-   const u=Math.min(1,Math.max(0,(v*(group.units.length-1+span)-i)/span));
+  const length=group.units.length-1+span;
+  const first=prior<0?0:Math.max(0,Math.floor(Math.min(prior,v)*length-span));
+  const last=prior<0?group.units.length:Math.min(group.units.length,Math.ceil(Math.max(prior,v)*length));
+  for(let i=first;i<last;i++){
+   const el=group.units[i];
+   const u=Math.min(1,Math.max(0,(v*length-i)/span));
    const rest=(1-u)**3;
    el.style.opacity=Math.min(1,u*3);
    el.style.transform=u===1?'none':'translateY('+(rest*.31)+'em) rotate('+((i%2?5:-5)*rest)+'deg)';
-  })
+  }
  }
  // The accordion is made from consecutive strips of the actual printed panel.
  // Every hinge starts at the previous hinge's projected endpoint.
@@ -104,13 +108,19 @@ const stationery=(()=>{
   if(n===0)points.push([84,1.7],[71,1.35],[54,3],[31,3.1],[11,4.3]);
   return 'polygon('+points.map(([x,y])=>x+'% '+y+'%').join(',')+')'
  }
+ const outlines=edges.map((_,n)=>[cut(n),cut(n,0,6,1)]);
+ function lipCut(n,progress){
+  if(progress<=0)return outlines[n][1];
+  if(progress>=1)return outlines[n][0];
+  return cut(n,0,6,1-progress)
+ }
  function foldPaper(q,panel,u){
   if(u<=0||u>=1){
-   if(q.strips){q.strips.forEach(s=>s.remove());q.strips=null}
+   if(q.strips){q.strips.forEach(s=>s.strip.remove());q.strips=null}
    return
   }
   if(!q.strips||q.source!==panel){
-   q.strips?.forEach(s=>s.remove());q.source=panel;
+   q.strips?.forEach(s=>s.strip.remove());q.source=panel;
    q.strips=Array.from({length:6},(_,j)=>{
     const strip=panel.cloneNode(true);
     strip.querySelector('.icePlay')?.remove();
@@ -120,12 +130,15 @@ const stationery=(()=>{
     strip.style.visibility='visible';
     strip.querySelectorAll('[style]').forEach(e=>e.removeAttribute('style'));
     q.sheet.append(strip);
-    return strip
+    const runner=strip.querySelector('.runner');
+    if(runner)return {strip,runner,track:strip.querySelector('.scratch path')};
+    strip.querySelector('.job b').style.opacity=0;
+    return {strip,reply:strip.querySelector('.reply')}
    })
   }
   let y=0,z=0;
   const len=q.height*.3339/6;
-  q.strips.forEach((strip,j)=>{
+  q.strips.forEach(({strip},j)=>{
    const f=Math.max(0,Math.min(1,(u-j*.017)/.915));
    const swing=Math.sin(f*Math.PI)*Math.sin(2.4*Math.PI*f);
    const a=(j<3?1:-1)*(1.548*(1-f*f*(3-2*f))+.18*swing);
@@ -180,9 +193,9 @@ const stationery=(()=>{
  const drift=W*(-.012+.023*mid-.011*end+.037*swing);
  const posX=mix(x-w*.5,0,smooth(.13,.85))-L*.055*peak+
    open*(drift-offset*Math.sin(angle*Math.PI/180));
- q.north.querySelector('.frontside').style.clipPath=cut(0,0,6,1-bend(second*6));
- q.middle.style.clipPath=cut(1,0,6,1-bend(third*6));
- q.south.style.clipPath=cut(2);
+ q.front.style.clipPath=lipCut(0,bend(second*6));
+ q.middle.style.clipPath=lipCut(1,bend(third*6));
+
  q.tab.style.left=(w*.5+drift-H*(1+mid)/6*Math.sin(angle*Math.PI/180))+'px';
  const posY=mix(y-h*.5-L*.025,-h*.13,lift)*(1-open)+H*(2-mid-end)/6*open-h*.04*open*(1-end);
  const sx=mix(L*.81/W,1,open),sy=mix(L*.675/(H/3),1,open);
@@ -208,15 +221,11 @@ const stationery=(()=>{
  q.quote.style.opacity=1;
  q.quote.style.transform='rotate(-3deg)';
  q.track.style.strokeDashoffset=1-slide;
- if(q.strips)for(const strip of q.strips){
-  const runner=strip.querySelector('.runner');
+ if(q.strips)for(const {runner,track,reply} of q.strips){
   if(runner){
    runner.style.transform=q.skate.style.transform;
-   strip.querySelector('.scratch path').style.strokeDashoffset=1-slide
-  }else{
-   strip.querySelector('.job b').style.opacity=0;
-   strip.querySelector('.reply').style.opacity=q.reply.parentNode.style.opacity
-  }
+   track.style.strokeDashoffset=1-slide
+  }else reply.style.opacity=q.reply.parentNode.style.opacity
  }
  q.reply.style.transform='scale('+(0.76+.24*bend((third-.75)*4))+') rotate(-5deg)';
  q.reply.style.opacity=bend((third-.75)*4);
@@ -237,6 +246,8 @@ const stationery=(()=>{
  function mount(){
  refs={clip:$('.icePlay'),sky:$('.glimmers'),headInk:typeset($('.salute')),bodyInk:typeset($('.rinktext')),punchInk:typeset($('.job b')),rink:$('.rinktext'),job:$('.job'),tab:$('.unfold'),middle:$('.middle'),sheet:$('.sheet'),address:$('.address'),north:$('.north'),south:$('.south'),title:$('.cover'),back:$('.backpaper'),pocket:$('.pocket'),skate:$('.runner'),quote:$('.icequote'),track:$('.scratch path'),reply:$('.reply strong')};
  $('.cover h2').setAttribute('aria-label','Итоги года');
+ refs.front=refs.north.querySelector('.frontside');
+ refs.south.style.clipPath=outlines[2][0];
  refs.clip.onclick=()=>rinkClip.open();
  refs.clip.classList.toggle('seen',rinkClip.opened);
  $('.letterTap').append($('#portal svg').cloneNode(true));

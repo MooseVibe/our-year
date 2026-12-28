@@ -61,9 +61,8 @@ const closing = (()=>{
   const button=scene.querySelector('.mend');
   scene.querySelector('.beatCue').append(document.querySelector('#portal svg').cloneNode(true));
   const timers=[];
-  const storm=new Audio();
+  const storm=takeTrack(15);
   storm.preload='auto';
-  storm.src='heart-rain.mp3';
   storm.loop=true;
   function quietStorm(){storm.pause();storm.currentTime=0}
   function startStorm(){if(!document.hidden)storm.play().catch(()=>{})}
@@ -146,7 +145,9 @@ const closing = (()=>{
   const ctx=foley.audioContext;
   let disposed=false,resume=false,voice,source,offset,waiting=true;
   writeInk(scene.querySelector('h2'),230,43);
-  const photo=new Image();photo.src=keepsakes.photo;
+  const photo=new Image();
+  photo.fetchPriority='low';photo.decoding='async';photo.src=keepsakes.photo;
+  photo.decode().catch(()=>{});
   function silence(){
    if(source){source.stop();source.disconnect();source=null}
   }
@@ -239,26 +240,32 @@ const closing = (()=>{
   const {head,paw}=misaPortrait(c);
   head(false,2);paw(-25,34,.7);paw(25,34,.7)
  }
- function render(root,i){
+ function render(root,i,carry){
   root.dataset.end=i;
-  const previous=i===14&&!rm.matches&&root.querySelector('.airport');
-  if((i===11||i===14)&&!poster.src)poster.src='welcome.svg';
-  if(i===11)root.innerHTML=`<div class="outro airport">${sky}
+  if(carry){
+   carry.inert=true;carry.style.zIndex='0';carry.setAttribute('aria-hidden','true')
+  }
+  if(!carry&&(i===11||i===14))root.replaceChildren();
+  if((i===11||i===14)&&!poster.src){
+   poster.src='welcome.svg';poster.decode().catch(()=>{})
+  }
+  if(i===11)root.insertAdjacentHTML('beforeend',`<div class="outro airport">${sky}
     <div class="lines"><h2>В день твоего<br>прилёта из МСК</h2><small>мы побили рекорд!</small></div>
-    <div class="flightCount"><strong>568</strong><b>сообщений за день</b>
-    <div><span>Илья <b>263</b></span><span>Моллюск <b>305</b></span></div></div></div>`;
-  if(i===14)root.innerHTML=`<div class="outro meeting"><div class="hall">
+    <div class="flightCount"><strong>568</strong>
+    <span class="recordCue" aria-hidden="true"><svg viewBox="0 0 300 255">${heart}</svg></span><b>сообщений за день</b>
+    <div><span>Илья <b>263</b></span><span>Моллюск <b>305</b></span></div></div></div>`);
+  if(i===14)root.insertAdjacentHTML('beforeend',`<div class="outro meeting"><div class="hall">
     <canvas role="img" aria-label="Илья встречает Моллюск с цветами и плакатом «Добро пожаловать домой, Моллюск»"></canvas>
     <button class="posterZoom" aria-expanded="false" aria-label="Рассмотреть плакат"></button>
     <button class="heartTap" aria-label="Продолжить" hidden><svg viewBox="0 0 300 255">${heart}</svg></button>
-    </div></div>`;
+    </div></div>`);
   const source=i===15&&root.querySelector('.heartTap:not([hidden])');
   const origin=source&&!rm.matches?source.firstElementChild.getBoundingClientRect():null;
   const still=origin&&root.querySelector('.hall canvas');
   if(i===15)root.innerHTML=repairScene();
   const repaired=i===16&&!rm.matches&&root.querySelector('.honest.joined');
   if(i===16){
-   if(!repaired)root.replaceChildren();
+   if(!repaired&&!carry)root.replaceChildren();
    root.insertAdjacentHTML('beforeend',`<div class="outro film">
     <div class="dedication"><svg viewBox="0 0 300 255" aria-hidden="true">${heart}</svg><h2>Моллюск,<br>это для тебя.</h2></div>
     <button class="resumeFilm" hidden aria-label="Продолжить видео">
@@ -282,6 +289,18 @@ const closing = (()=>{
     <image class="photoReveal" href="${keepsakes.photo}" width="300" height="255" preserveAspectRatio="xMidYMid slice"/></g>`:''}</svg>
    <b>Я тебя люблю!</b><small>Твой любимец</small></div></div>`;
   const scene=root.lastElementChild;
+  if(carry){
+   // The open doors reveal the hall over the runway. Other scenes dissolve
+   // directly into their successor, without exposing the page background.
+   scene.style.zIndex='1';
+   if(i===14)scene.style.background='transparent';
+   else scene.style.animationDuration='420ms';
+   const target=i===14?scene.querySelector('.hall'):scene;
+   const remove=()=>{carry.remove();scene.style.zIndex=''};
+   const entrance=target.getAnimations().find(a=>a.animationName===(i===14?'openHall':'nightOpen'));
+   if(entrance)entrance.finished.then(remove,remove);
+   else remove()
+  }
   if(repaired){
    foley.paper('leaf');
    repaired.inert=true;
@@ -297,16 +316,15 @@ const closing = (()=>{
   let hall;
   if(i===11){
    writeLines(scene.querySelector('.lines'),180,38);
-   foley.paperAfter('card',1470)
+   foley.paperAfter('card',1470);
+   const cue=scene.querySelector('.recordCue');
+   cue.append(document.querySelector('#portal svg').cloneNode(true));
+   const pulse=cue.firstElementChild;
+   const beat=()=>{if(page===11&&!document.hidden&&!rm.matches)foley.play('beat')};
+   pulse.addEventListener('animationstart',beat);
+   pulse.addEventListener('animationiteration',beat)
   }
   if(i===14){
-   if(previous){
-    previous.setAttribute('aria-hidden','true');
-    scene.prepend(previous);
-    scene.querySelector('.hall').addEventListener('animationend',e=>{
-     if(e.animationName==='openHall')previous.remove()
-    },{once:true})
-   }
    const cue=scene.querySelector('.heartTap');
    cue.append(document.querySelector('#portal svg').cloneNode(true));
    cue.onclick=()=>{foley.buzz();next()};
@@ -357,9 +375,13 @@ const closing = (()=>{
     return false
    },
    step(){return hall?.dismiss()},
-   destroy(){hall?.destroy();greetingPlayer?.destroy();delete root.dataset.end}
+   destroy(){carry?.remove();hall?.destroy();greetingPlayer?.destroy();delete root.dataset.end}
   }
  }
  render.prepareGreeting=prepareGreeting;
+ render.releaseGreeting=()=>{
+  if(!greeting)return;
+  greeting.removeAttribute('src');greeting.load();greeting=null
+ };
  return render
 })();

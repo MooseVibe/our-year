@@ -1,7 +1,25 @@
-function mountNightWalk(root,story){
-const embedded=!!story;
+// These local coordinates are independent of screen size and device scale.
+const walkGlyphs=[
+ 'M-17 -14H-9V4L9 -14H17V14H9V-4L-9 14H-17Z',
+ 'M-13 -14H15V7H20V21H12V14H-12V21H-20V7H-17Q-13 5 -13 -6Z',
+ 'M-18 -14H-9L1 6L10 -14H19L5 16Q2 24 -6 24H-13V17H-7Q-3 17 -2 14H-4Z'
+];
+const walkOutlines=[];
+function walkOutline(i){
+ if(walkOutlines[i])return walkOutlines[i];
+ const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+ path.setAttribute('d',walkGlyphs[i]);
+ const n=176,L=path.getTotalLength();
+ return walkOutlines[i]=Array.from({length:n},(_,k)=>{
+  const a=k/n*Math.PI*2-2.41,p=path.getPointAtLength(L*k/n);
+  return [7.2*Math.cos(a),7.2*Math.sin(a),p.x,p.y]
+ })
+}
+// Prepare the static road and lettering without starting the scene clock or sound.
+function prepareNightWalk(root,embedded=true){
+let story,engine;
 const listeners=new AbortController(),events={signal:listeners.signal};
-let disposed=false,delayTimer,started=false;
+let disposed=false,takeoffFrame,started=false;
 const $=s=>root.querySelector(s),mapCanvas=$('#map'),trip=$('#trip'),stage=$('.stage');
 let c,scale,W,H,seed=17,route,routeLength,routeDots,finish,raf;
 const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
@@ -64,7 +82,7 @@ function resize(){
   const x=(rand()-.5)*W*2,y=(rand()-.5)*H*2;
   if(Math.abs(x)>160||Math.abs(y)>230)star(x,y,rand()*4+1,'#ffe89c99')
  }
- if(!raf)draw(10)
+ if(!raf)draw(embedded&&!started?0:10)
 }
 function car(x,y,a,t){
  at(x,y,a,()=>{
@@ -218,21 +236,8 @@ const reduced=matchMedia('(prefers-reduced-motion:reduce)');
 const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=x=>x*x*(3-2*x);
 const mix=(x,y,f)=>x+(y-x)*f;
-// Match the perimeter of each typing dot to the outline of a single letter.
-const glyphs=[
- 'M-17 -14H-9V4L9 -14H17V14H9V-4L-9 14H-17Z',
- 'M-13 -14H15V7H20V21H12V14H-12V21H-20V7H-17Q-13 5 -13 -6Z',
- 'M-18 -14H-9L1 6L10 -14H19L5 16Q2 24 -6 24H-13V17H-7Q-3 17 -2 14H-4Z'
-].map((d,i)=>{
- const el=root.querySelectorAll('.letters path')[i];
- el.setAttribute('d',d);
- const n=176,L=el.getTotalLength();
- const outline=Array.from({length:n},(_,k)=>{
-  const a=k/n*Math.PI*2-2.41,p=el.getPointAtLength(L*k/n);
-  return [7.2*Math.cos(a),7.2*Math.sin(a),p.x,p.y]
- });
- return {el,outline}
-});
+const letters=root.querySelectorAll('.letters path');
+const glyphs=walkGlyphs.map((_,i)=>({el:letters[i],outline:walkOutline(i)}));
 const bubble=$('.bubble');
 function message(t){
  // Gather the dots, hold for a beat, then flick open into the word.
@@ -258,8 +263,6 @@ function message(t){
 // Audio follows a user gesture. Restarting cancels pending cues.
 let audioCtx,enabled=false;
 
-const engine=new Audio(embedded?story.audio:'approach.mp3');
-engine.preload='auto';
 let delayedEngine;
 function stopEngine(){
  engine.pause();
@@ -305,9 +308,9 @@ const cues=[
  [typingAt+1.015,sendSound],[typingAt+1.68,()=>puff(740,440,.023,.095)],
  [typingAt+2,()=>puff(530,760,.049,.23)]
 ];
-function play(jump=false){
+function play(jump=false,takeoff=null){
  if(disposed)return;
- clearTimeout(delayTimer);started=true;
+ cancelAnimationFrame(takeoffFrame);started=true;
  if(embedded){
   audioCtx=story.context();
   enabled=!!audioCtx;
@@ -323,7 +326,7 @@ function play(jump=false){
  }
  for(const a of animations){a.pause();a.currentTime=still?10000:0}
  let last=-1,lastFrame=-1;
- const start=performance.now();
+ const start=takeoff??performance.now();
  function tick(now){
   const t=still?10:(now-start)/1000;
   if(last<9.5)for(const a of animations)a.currentTime=t*1000;
@@ -335,13 +338,21 @@ function play(jump=false){
   if(lastFrame<0||t-lastFrame>=1/65){draw(t);lastFrame=t}
   raf=still?0:requestAnimationFrame(tick)
  }
- tick(start)
+ tick(takeoff===null?start:performance.now())
 }
 function replay(){if(!audioCtx&&!reduced.matches)enable(true);play()}
 function advance(){
  if(!continueTap.hidden)story.next()
 }
 resize();
+if(embedded){
+ for(const a of animations){a.pause();a.currentTime=0}
+ message(0)
+}
+return function activate(options){
+story=options;
+engine=embedded?story.audio:new Audio('approach.mp3');
+engine.preload='auto';
 addEventListener('resize',resize,events);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopEngine()},events);
 reduced.addEventListener('change',play,events);
@@ -355,18 +366,26 @@ if(!embedded){
 }
 continueTap.ariaLabel='Дальше';
 continueTap.onclick=e=>{e.stopPropagation();advance()};
-for(const a of animations){a.pause();a.currentTime=0}
-message(0);draw(0);
-if(story.delay&&!reduced.matches){
- // Start playback inside the park tap on iOS. Delay only the sound until the plane clears.
+
+if(story.launch&&!reduced.matches){
+ const {glide,takeoff}=story.launch;
+ const cue=glide.effect.getTiming().duration*takeoff;
+ // Start playback inside the park tap on iOS. Let the engine enter as the wings bank.
  const ctx=story.context();
  if(ctx&&location.protocol!=='file:'&&!document.hidden){
   delayedEngine=ctx.createDelay(3);
-  delayedEngine.delayTime.value=story.delay/1000;
+  delayedEngine.delayTime.value=cue/1000;
   ctx.createMediaElementSource(engine).connect(delayedEngine).connect(ctx.destination);
   engine.play().catch(()=>{})
  }
- delayTimer=setTimeout(play,story.delay)
+ function followPlane(now){
+  if(disposed||started)return;
+  if(glide.playState==='idle'){play();return}
+  // Keep the first moving frame on the plane's timeline, even on a late refresh.
+  if(glide.currentTime>=cue){play(false,now-(glide.currentTime-cue));return}
+  takeoffFrame=requestAnimationFrame(followPlane)
+ }
+ followPlane(performance.now())
 }
 else play();
 return {
@@ -377,9 +396,10 @@ return {
  },
  step(direction){return direction>0&&(!started||continueTap.hidden)},
  destroy(keepSheet=false){
-  disposed=true;listeners.abort();clearTimeout(delayTimer);cancelAnimationFrame(raf);
+  disposed=true;listeners.abort();cancelAnimationFrame(takeoffFrame);cancelAnimationFrame(raf);
   stopEngine();story.duck(false);story.flight?.remove();if(!keepSheet)root.replaceChildren()
  }
 }
 }
-if(document.querySelector('#trip'))mountNightWalk(document);
+}
+if(document.querySelector('#trip'))prepareNightWalk(document,false)();

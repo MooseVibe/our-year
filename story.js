@@ -3,7 +3,7 @@ $('main').addEventListener('pointerdown',()=> $('main').classList.add('pointer-i
 document.addEventListener('keydown',()=> $('main').classList.remove('pointer-input'),true);
 $('main').addEventListener('dragstart',e=>e.preventDefault());
 const canvas=$('canvas'),c=canvas.getContext('2d'),rm=matchMedia('(prefers-reduced-motion: reduce)');
-let w,h,d,wide,R,X,Y,pos=0,target=0,raf,start,hoverX=0,hoverY=0;
+let w,h,d,wide,R,X,Y,pos=0,target=0,raf,hoverX=0,hoverY=0;
 let seed=17;function rand(){seed=seed*16807%2147483647;return seed/2147483647}
 function stock(){
  const s=document.createElement('canvas'),g=s.getContext('2d');s.width=s.height=512;
@@ -46,6 +46,40 @@ function flight(x,y,r,a){
 }
 const colors=[['#392183','#201042'],['#8365ff','#4421ac'],['#cf81f9','#902ecc'],['#ff80bb','#f3226c'],['#ff584a','#de1833'],['#ffa328','#ff5523'],['#ffe776','#ffae24']];
 const ease=x=>x*x*(3-2*x);
+// Cache only the blur. Gradients, cutouts and highlights stay vector-sharp.
+function innerShadow(path,offset){
+ const mask=document.createElement('canvas');
+ mask.width=mask.height=512;
+ const pen=mask.getContext('2d'),outside=new Path2D();
+ outside.rect(-512,-512,1536,1536);outside.addPath(path);
+ pen.shadowBlur=offset*1.35;pen.shadowOffsetX=offset*.45;pen.shadowOffsetY=offset;
+ pen.shadowColor='#220521a8';pen.fill(outside,'evenodd');
+ pen.shadowColor='transparent';pen.globalCompositeOperation='destination-in';pen.fill(path);
+ return mask
+}
+let scallop,heartMask;
+function makeScallop(){
+ // The innermost scalloped sheet covers the two larger cutouts.
+ const path=new Path2D();
+ for(let j=0;j<=160;j++){
+  const a=Math.PI*2*j/160,z=1+.048*Math.sin(a*9+1.1)+.025*Math.cos(17*a);
+  const x=256+Math.cos(a)*230*z,y=256+Math.sin(a)*230*z;
+  if(j)path.lineTo(x,y);else path.moveTo(x,y)
+ }
+ path.closePath();
+ return {path,mask:innerShadow(path,8)}
+}
+function cutout(path,mask,matrix,fill,thickness,alpha=1){
+ const edge=new Path2D();edge.addPath(path,matrix);
+ const sheet=new Path2D();sheet.rect(-4,-4,w+8,h+8);sheet.addPath(edge);
+ c.fillStyle=fill;c.fill(sheet,'evenodd');
+ c.save();c.transform(matrix.a,matrix.b,matrix.c,matrix.d,matrix.e,matrix.f);
+ c.globalAlpha=alpha;
+ if(path===heart)c.drawImage(mask,-1,-1,2,2);
+ else c.drawImage(mask,0,0);
+ c.restore();
+ c.lineWidth=Math.max(.85,thickness*.13);c.strokeStyle='#fff9cf8c';c.stroke(edge)
+}
 // The inner sheets lead the two beats. Outer sheets follow like a ripple.
 let beatFrame=0,backdrop;
 function heartbeat(){
@@ -77,17 +111,10 @@ function drawLayers(t,heartX,heartY,heartR){
   c.drawImage(backdrop.canvas,0,0,w,h)
  }else{
   c.fillStyle=light(cx,cy,h*.6,'#168f95','#003c53');c.fillRect(0,0,w,h);
-  // Receding scalloped paper borders of the second scene.
-  for(let k=0;k<3;k++){
-  const inset=(.455-.065*k)*(.55+.45*t),p=new Path2D();p.rect(-10,-10,w+20,h+20);
-  for(let j=0;j<=160;j++){
-  let a=Math.PI*2*j/160,z=1+.048*Math.sin(a*9+k*.55)+.025*Math.cos(17*a);
-  let xx=cx+Math.cos(a)*w*inset*1.52*z,yy=cy+Math.sin(a)*h*inset*1.51*z;
-  j?p.lineTo(xx,yy):p.moveTo(xx,yy)
-  }p.closePath();
-  paper(p,['#0cb398','#006b75','#083452'][k],9)
-  }
- 
+  scallop??=makeScallop();
+  const edge=.325*(.55+.45*t)/230;
+  const transform=new DOMMatrix().translate(cx,cy).scale(w*edge*1.52,h*edge*1.51).translate(-256,-256);
+  cutout(scallop.path,scallop.mask,transform,'#083452',9);
   if(cacheable){
    const layer=backdrop?.canvas||document.createElement('canvas');
    layer.width=canvas.width;layer.height=canvas.height;
@@ -98,17 +125,28 @@ function drawLayers(t,heartX,heartY,heartR){
  if(t>=1)return;
  const depth=t*1.12,focusX=X+hoverX*(1-t),focusY=Y+hoverY*(1-t);
  const fly=1/(1-depth/1.16);
- flight(focusX+R*t*fly*.87,focusY-R*(.03+t*fly*.74),R*.262*fly*(1+.045*pulse(6)),.11+t*.92+.055*Math.sin(seconds*3.1));
+ const planeX=focusX+R*t*fly*.87,planeY=focusY-R*(.03+t*fly*.74);
+ const planeR=R*.262*fly*(1+.045*pulse(6));
+ // Include the dotted trail, rotated corners and the full shadow in the bound.
+ if(planeX-2.2*planeR<w+40&&planeY+2.2*planeR>-40){
+  flight(planeX,planeY,planeR,.11+t*.92+.055*Math.sin(seconds*3.1))
+ }
+ if(!heartMask){
+  const shape=new Path2D();shape.addPath(heart,new DOMMatrix().translate(256,256).scale(256));
+  heartMask=innerShadow(shape,17)
+ }
+ // Skip sheets once even their inner shadow is beyond the farthest corner.
+ const maxRadius=Math.hypot(w/2+Math.abs(X-w/2)+Math.abs(hoverX),h/2+Math.abs(Y-h/2)+Math.abs(hoverY))/.31;
  for(let i=6;i>=0;i--){
   let z=.32+i*.122;
   if(depth>=z)continue;
   const scale=z/(z-depth),radius=R*(1-i*.104)*scale*(1+(.044+i*.004)*pulse(i));
-  if(radius>4*Math.hypot(w,h))continue;
+  if(radius>maxRadius)continue;
   const rot=(i-3)*.035-.07+depth*scale*.075;
   let x=X+hoverX*(1-i*.13),y=Y+hoverY*(1-i*.13);
-  const p=new Path2D();p.rect(-4,-4,w+8,h+8);
-  p.addPath(heart,new DOMMatrix().translate(x,y).rotate(rot*57.3).scale(radius,radius*(wide?1:1.04)));
-  paper(p,light(x,y,radius, ...colors[i]),Math.max(4,R*.045)*Math.min(scale,2))
+  const transform=new DOMMatrix().translate(x,y).rotate(rot*57.3).scale(radius,radius*(wide?1:1.04));
+  const thickness=Math.max(4,R*.045)*Math.min(scale,2);
+  cutout(heart,heartMask,transform,light(x,y,radius,...colors[i]),thickness,Math.min(1,thickness*15/radius))
  }
  if(t<.2){
  c.globalAlpha=1-t*5;
@@ -157,12 +195,38 @@ phrases.forEach(([phrase,a,b],i)=>{
  btn.onclick=()=>{
   stopPhraseDemo();
   foley.paper('card');foley.buzz(16);
-  const open=split.hidden;
-  all('.speech').forEach(other=>other.expand(open&&other===btn));
-  $('#words').classList.add('explored')
+  selectPhrase(split.hidden?btn:null)
  };
  $('#pile').append(btn)
 });
+// Read the visible pose before interrupting an earlier tap. Only the paper
+// stretches, so the lettering and portraits retain their proportions.
+const phraseMoves=[];
+function selectPhrase(selected){
+ const cards=all('.speech');
+ const measure=card=>card.firstElementChild.getBoundingClientRect();
+ const before=rm.matches?null:cards.map(measure);
+ for(const anim of phraseMoves)anim.cancel();
+ phraseMoves.length=0;
+ $('#words').classList.add('explored');
+ cards.forEach(card=>card.expand(card===selected));
+ if(!before)return;
+ const after=cards.map(measure);
+ const timing={duration:330,easing:'cubic-bezier(.18,.84,.24,1)'};
+ cards.forEach((card,i)=>{
+  const old=before[i],next=after[i];
+  if(!next.height||!old.height)return;
+  const delta=old.top-next.top;
+  const paper=card.firstElementChild;
+  const ratio=old.height/next.height;
+  if(Math.abs(delta)>.5)phraseMoves.push(card.animate([
+   {translate:'0 '+delta+'px'},{translate:'0 0'}
+  ],timing));
+  if(Math.abs(ratio-1)>.01)phraseMoves.push(paper.animate([
+   {scale:'1 '+ratio},{scale:'1 1'}
+  ],timing))
+ })
+}
 let demoTimer,phraseHand,demoSeen=false;
 function stopPhraseDemo(){
  clearTimeout(demoTimer);
@@ -175,8 +239,7 @@ function showFirstPhrase(lead){
   if(page!==8||words.classList.contains('explored'))return;
   demoSeen=true;
   foley.paper('card');
-  first.expand(true);
-  words.classList.add('explored')
+  selectPhrase(first)
  }
  if(rm.matches){reveal();return}
  demoTimer=setTimeout(()=>{
@@ -221,14 +284,41 @@ function showPhrases(lead=0){
  showFirstPhrase(lead)
 }
 function motion(el,frames,duration,delay=0){if(!rm.matches)el.animate(frames,{duration,delay,fill:'backwards',easing:'cubic-bezier(.2,.8,.25,1)'})}
-document.addEventListener('touchstart',e=>start=!e.target.closest('.mend,.memoryStage,video,input,label')&&e.touches.length===1?e.touches[0]:null,{passive:true});
-// Some WebKit versions still rubber-band a fixed page on a one-finger gesture.
+// A deliberate short flick and a slow long swipe can both turn a page.
+let swipe;
+document.addEventListener('touchstart',e=>{
+ swipe=null;
+ if(e.touches.length!==1||rinkClip.active||stopIntro||
+    e.target.closest('.mend,.memoryStage,video,input,label,dialog'))return;
+ const {identifier,clientX:x,clientY:y}=e.touches[0];
+ swipe={identifier,x,y,last:x,time:e.timeStamp,speed:0,page}
+},{passive:true});
 $('main').addEventListener('touchmove',e=>{
- if(e.cancelable&&e.touches.length===1&&!e.target.closest('video,input,label'))e.preventDefault()
+ if(e.touches.length!==1||e.target.closest('video,input,label'))return;
+ const touch=e.touches[0];
+ if(swipe&&touch.identifier===swipe.identifier){
+  const dt=Math.max(1,e.timeStamp-swipe.time);
+  const velocity=(touch.clientX-swipe.last)/dt;
+  swipe.speed+=(velocity-swipe.speed)*(1-Math.exp(-dt/32));
+  swipe.last=touch.clientX;swipe.time=e.timeStamp
+ }
+ // Leave small finger movements alone so a slightly unsteady tap still clicks.
+ if(e.cancelable&&(!swipe||Math.hypot(touch.clientX-swipe.x,touch.clientY-swipe.y)>9))e.preventDefault()
 },{passive:false});
-document.addEventListener('touchcancel',()=>start=null);
-document.addEventListener('touchcancel',()=>{start=null},{passive:true});
-document.addEventListener('touchend',e=>{if(!start)return;let dx=e.changedTouches[0].clientX-start.clientX,dy=e.changedTouches[0].clientY-start.clientY;start=null;if(Math.abs(dx)>44&&Math.abs(dx)>Math.abs(dy)*1.3){e.preventDefault();dx<0?next():back()}},{passive:false});
+document.addEventListener('touchcancel',()=>{swipe=null},{passive:true});
+document.addEventListener('touchend',e=>{
+ const gesture=swipe;swipe=null;
+ if(!gesture||gesture.page!==page||e.touches.length)return;
+ const touch=e.changedTouches[0];
+ if(!touch||touch.identifier!==gesture.identifier)return;
+ const dx=touch.clientX-gesture.x,dy=touch.clientY-gesture.y;
+ const distance=Math.abs(dx);
+ const speed=e.timeStamp-gesture.time<85?gesture.speed*Math.sign(dx):0;
+ if(distance<=Math.abs(dy)*1.3||speed<-.35)return;
+ if(distance<44&&(distance<24||speed<.42))return;
+ if(e.cancelable)e.preventDefault();
+ dx<0?next():back()
+},{passive:false});
 let page=['#memories','#film'].includes(location.hash)?18:location.hash==='#kitchen'?12:location.hash==='#messages'?3:location.hash==='#heart'?15:location.hash==='#arrival'?14:location.hash==='#flight'?11:location.hash==='#video'?16:location.hash==='#love'?17:location.hash==='#walk'?19:location.hash==='#thanks'?12:location.hash==='#phrases'?8:location.hash==='#turnik'?9:location.hash==='#days'?4:location.hash==='#move'?5:1,turn=0;
 const view=$('#page'),cream='#fff0c8',gold='#ffd651',ink='#301642',pink='#ff6889';
 const palette=['','#9f2367 #441344','#483eaf #191544','','#228585 #10344b','#bd3837 #63204c','#21714d #103f43','#d6444f #89234d','','#3851b7 #20205b','#ac3463 #531439','#6e43b5 #2d1847','#008a95 #074d64','#743795 #301548','#365191 #281848','#33294e #1e132e','#951c40 #4c1026','#542458 #241237'];
@@ -266,6 +356,40 @@ function indicators(i){
 const walk=$('#walk'),walkRoot=walk.attachShadow({mode:'open'});
 const walkAudio=new URL('approach.mp3',document.querySelector('script[src*="night-walk/night.js"]').src).href;
 const court=$('#turnik'),stageRoot=court.attachShadow({mode:'open'});
+// Keep exactly one upcoming surface. It never handles input before activation.
+let preparedGrain,preparedWalk,warmTimer;
+function discardWalk(){
+ if(!preparedWalk)return;
+ preparedWalk=null;
+ walk.hidden=true;walk.style.visibility='';walk.inert=false;
+ walkRoot.replaceChildren()
+}
+function warmTransition(i){
+ clearTimeout(warmTimer);
+ if(i!==8&&i!==9)return;
+ warmTimer=setTimeout(()=>{
+  let glyph=0;
+  const prepare=()=>{
+   if(page!==i||document.hidden||rm.matches)return;
+   if(i===8)preparedGrain=parkGrain(w,h);
+   else if(glyph<walkGlyphs.length){
+    // Leave a frame between outline samples instead of blocking the park.
+    walkOutline(glyph++);
+    requestAnimationFrame(schedule)
+   }else if(!preparedWalk){
+    walk.style.visibility='hidden';walk.inert=true;walk.hidden=false;
+    walkRoot.innerHTML=nightLayout;
+    preparedWalk=prepareNightWalk(walkRoot)
+   }
+  };
+  function schedule(){
+   if(window.requestIdleCallback)requestIdleCallback(prepare);
+   else prepare()
+  }
+  schedule()
+ },i===8?950:800)
+}
+window.addEventListener('resize',discardWalk);
 let game=null,fromCount=false,stopIntro,firstVisit=page===1;
 function photoBooth(){
  const bulbs=Array.from({length:11},(_,i)=>`<circle cx="${44+i*23}" cy="32" r="3"/>`).join('');
@@ -363,7 +487,7 @@ function flyLetter(){
  const button=splash.querySelector('button');
  const clear=()=>{view.classList.remove('waitingSong');stopIntro=null};
  const cancel=foley.launchLetter(button,()=>{
-  clear();stationery.arrive();warmMemories();
+  clear();stationery.arrive();prepareNext(1);
   splash.inert=true;clip.pause();
   if(rm.matches){splash.remove();return}
   const away=splash.animate([{opacity:1},{opacity:0,scale:.82,translate:'0 5%',rotate:'-6deg'}],{duration:270,easing:'ease-in'});
@@ -371,8 +495,49 @@ function flyLetter(){
  });
  stopIntro=()=>{cancel();splash.remove();clear()}
 }
+// Keep only the next scene's soundtrack. Reuse its element on Safari.
+const beforeGallery=new Set([8,9,19,12,11,14,15]);
+const sceneTracks={19:walkAudio,12:'sound/kitchen.mp3',15:'heart-rain.mp3'};
+let pendingTrack,prepareTimer;
+function takeTrack(id){
+ const track=pendingTrack?.id===id&&!pendingTrack.audio.error?pendingTrack.audio:new Audio(sceneTracks[id]);
+ if(pendingTrack?.id===id)pendingTrack=null;
+ return track
+}
+function lightConnection(){
+ const net=navigator.connection;
+ return net?.saveData||net?.downlink<2||/2g|3g/.test(net?.effectiveType)
+}
+function prepareNext(i){
+ clearTimeout(prepareTimer);
+ const next=order[order.indexOf(i)+1];
+ if(pendingTrack&&![i,next].includes(pendingTrack.id)){
+  pendingTrack.audio.removeAttribute('src');pendingTrack.audio.load();pendingTrack=null
+ }
+ if(i!==18&&i!==16)closing.releaseGreeting();
+ if(i!==18&&!beforeGallery.has(i))releaseMemories();
+ if(document.hidden||navigator.connection?.saveData)return;
+ if(i===2&&lightConnection())document.querySelector('.rinkWindow video').preload='metadata';
+ if(lightConnection())return;
+ // Defer optional requests past the first frames of the transition.
+ prepareTimer=setTimeout(()=>{
+  if(page!==i||document.hidden||lightConnection())return;
+  if(i===1||i===2)document.querySelector('.rinkWindow video').preload='auto';
+  if(sceneTracks[next]&&!pendingTrack&&!rm.matches){
+   const audio=new Audio(sceneTracks[next]);
+   audio.preload='auto';pendingTrack={id:next,audio}
+  }
+  if(beforeGallery.has(i))warmMemories()
+ },i===2?100:650)
+}
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden&&!stopIntro)prepareNext(page)
+});
 function render(continueLetter=false,flight=null,previous=null){
  let i=page;foley.page(i);
+ warmTransition(i);
+ if(i!==9)preparedGrain=null;
+ if(i!==19)discardWalk();
  view.classList.toggle('post',i<=2);
  view.classList.toggle('moving',i===5);
  view.hidden=i===3||i===4||i===8||i===9||i===19;canvas.hidden=i!==3&&i!==8;
@@ -383,24 +548,26 @@ function render(continueLetter=false,flight=null,previous=null){
  $('#days').hidden=i!==4;
  $('#first').hidden=i!==3;$('#words').hidden=i!==8;
  indicators(i);
+ if(i!==1||!firstVisit)prepareNext(i);
  if(i===12){game=kitchenScene(view,previous);return}
- if(i===14||i===15)prepareMemoryGrid();
- if(i===2&&!navigator.connection?.saveData)document.querySelector('.rinkWindow video').preload='metadata';
  if(i===18){game=memoriesScene(view,previous);return}
  if(i===19){
   view.replaceChildren();
-  walkRoot.innerHTML=nightLayout;
-  if(flight)launchPark(flight);
-  game=mountNightWalk(walkRoot,{flight,delay:flight?1450:0,next:()=>go(12),
-   audio:walkAudio,context:()=>foley.audioContext,duck:foley.sceneSound});
+  if(!preparedWalk)walkRoot.innerHTML=nightLayout;
+  const activate=preparedWalk||prepareNightWalk(walkRoot);
+  preparedWalk=null;walk.style.visibility='';walk.inert=false;
+  const launch=flight&&launchPark(flight);
+  game=activate({flight,launch,next:()=>go(12),
+   audio:takeTrack(19),context:()=>foley.audioContext,duck:foley.sceneSound});
   return
  }
- if(i>=11){game=closing(view,i);return}
+ if(i>=11){game=closing(view,i,previous);return}
  if(i===5){game=movingDay(view,fromCount);return}
  if(i===4){view.replaceChildren();dayScore.prepare();return}
  if(i===9){
   view.replaceChildren();
-  game=mountTurnik(stageRoot,()=>go(19));
+  game=mountTurnik(stageRoot,()=>go(19),preparedGrain);
+  preparedGrain=null;
   return
  }
  if(view.hidden){view.innerHTML='';draw(i===3?0:1);return}
@@ -579,7 +746,7 @@ let closeHinge,clearCut;
 function go(i){
  if(i===page||!order.includes(i)||rinkClip.active)return;
  foley.stopPaper();
- if(page===8)stopPhraseDemo();
+ if(page===8){stopPhraseDemo();phraseMoves.length=0}
  clearCut?.();clearCut=null;stopIntro?.();clearChat?.();closeHinge?.();
  if(page===4&&i!==3)score.reset();
  if(i===2){letterStage=page===3?1:.5;letterOpenedAt=performance.now()}
@@ -588,16 +755,19 @@ function go(i){
  if(!between||rm.matches)crush.clear();
  if(i!==3)backdrop=null;
  if(page===1&&i===2)foley.buzz(18);
- if(page===3&&i===4)foley.paper('spread');
  let prev=page,dir=Math.sign(order.indexOf(i)-order.indexOf(prev));page=i;cancelAnimationFrame(raf);canvas.style.cssText='';
  // Keep the winner's pose and confetti until the overlay fades out.
  const peel=prev===19&&i===12&&!rm.matches;
  const swing=page===5&&prev===4&&!rm.matches;
  const days=$('#days');
+ // Keep the outgoing pixels in place while the next scene enters.
+ const carry=!rm.matches&&((prev===12&&i===11)||(prev===11&&i===14)||(prev===18&&i===16))
+  ?view.lastElementChild:null;
  const carryRace=prev===3&&i===4&&!rm.matches&&$('#race').classList.contains('celebrating');
  document.getAnimations().forEach(a=>{
-  if(peel&&a.effect?.target?.getRootNode()===walkRoot)return;
+  if((peel||preparedWalk)&&a.effect?.target?.getRootNode()===walkRoot)return;
   if(a.animationName==="numberSweep")return;
+  if(carry&&carry.contains(a.effect?.target)){a.pause();return}
   if(swing&&days.contains(a.effect?.target))return;
   if(!carryRace||!$('#first').contains(a.effect?.target))a.cancel()
  });
@@ -617,9 +787,10 @@ function go(i){
   if(!crush.active){
    if(i===2)render();else stationery.play(1,true);
   }
-  foley.paper('crush');indicators(i);crush.play(i===3);return
+  // The crush can switch pages without calling render().
+  foley.page(i);foley.paper('crush');indicators(i);crush.play(i===3);return
  }
- let previous=peel?walk:null;
+ let previous=peel?walk:carry;
  if(prev===15&&i===18&&!rm.matches){
   previous=document.createElement('div');
   previous.className='memoryPaperExit';previous.inert=true;
@@ -660,18 +831,25 @@ function go(i){
   return
  }
  if((prev===3&&i===4)||(prev===4&&i===3)){
- const t0=performance.now();canvas.hidden=false;canvas.style.zIndex='2';canvas.style.opacity=1;
+ canvas.hidden=false;canvas.style.zIndex='2';canvas.style.opacity=1;
  const overlay=$('#first');
  overlay.hidden=false;overlay.style.zIndex='3';overlay.style.pointerEvents='none';
  if(i===4){score.render();$('#portal').disabled=true}
+ const t0=performance.now();
+ if(i===4)foley.play('heartFlight');
  function step(t){
-  const f=Math.min(1,(t-t0)/1370),v=dir===1?f:1-f;
-  score.fly(ease(Math.min(1,v/.5)));
-  overlay.style.opacity=1-ease(Math.min(1,v/.3));
+  const f=Math.max(0,Math.min(1,(t-t0)/1370)),v=dir===1?f:1-f;
+  if(v<.5||score.center!==1)score.fly(ease(Math.min(1,v/.5)));
+  if(overlay.hidden!==(v>=.3)){
+   overlay.hidden=v>=.3;
+   // The outgoing celebration runs 44 infinite confetti animations.
+   if(i===4&&overlay.hidden)score.reset(true)
+  }
+  if(v<.3)overlay.style.opacity=1-ease(v/.3);
   const depth=Math.max(0,(v-.18)/.82);
   draw(ease(depth));canvas.style.opacity=Math.min(1,(1-depth)*4);
   if(f<1)raf=requestAnimationFrame(step);
-  else {canvas.hidden=i!==3;canvas.style.cssText='';overlay.hidden=i!==3;overlay.style.cssText='';if(i===3)score.render();else {score.reset(true);dayScore.begin()}}
+  else {canvas.hidden=i!==3;canvas.style.cssText='';overlay.hidden=i!==3;overlay.style.cssText='';if(i===3)score.render();else dayScore.begin()}
  }step(t0);return
  }
  if(i===4){motion($('#days'),[{opacity:0},{opacity:1}],300);return}
@@ -699,7 +877,7 @@ function nextScene(){
  }
  if(page===3&&score.skip())return;
  if(page===4&&dayScore.skip()){
-  cancelAnimationFrame(raf);canvas.hidden=true;canvas.style.cssText='';
+  cancelAnimationFrame(raf);foley.stopFlight();canvas.hidden=true;canvas.style.cssText='';
   $('#first').hidden=true;$('#first').style.cssText='';score.reset(true);return
  }
  if(game?.skip?.())return;

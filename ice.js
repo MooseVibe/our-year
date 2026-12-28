@@ -2,10 +2,22 @@ const rinkClip=(()=>{
  const dialog=document.createElement('dialog');
  dialog.className='rinkWindow';
  dialog.setAttribute('aria-label','Наш первый каток');
- dialog.innerHTML=`<video playsinline controls preload="none" src="ice-mobile.mp4" aria-label="Видео с катка"></video>
- <button type="button" aria-label="Закрыть видео"><svg viewBox="0 0 24 24"><path d="M5 5L19 19M19 5L5 19" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"/></svg></button>`;
+ dialog.innerHTML=`<video playsinline preload="none" src="ice-mobile.mp4" aria-label="Видео с катка"></video>
+ <button class="rinkReveal" type="button" aria-label="Показать управление видео"></button>
+ <button class="rinkClose" type="button" aria-label="Закрыть видео"><svg viewBox="0 0 24 24"><path d="M5 5L19 19M19 5L5 19" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"/></svg></button>`;
  document.body.append(dialog);
  const video=dialog.querySelector('video');
+ const reveal=dialog.querySelector('.rinkReveal');
+ function showControls(){
+  if(!dialog.open||closing||video.controls)return;
+  video.controls=true;
+  reveal.hidden=true;
+  video.focus({preventScroll:true})
+ }
+ reveal.onclick=showControls;
+ video.addEventListener('pause',()=>{
+  if(video.paused&&!video.ended)showControls()
+ });
  foley.followVideo(video);
  let opened=false,closing=false,playerMotion,anchor;
  function fold(opening){
@@ -21,11 +33,14 @@ const rinkClip=(()=>{
   if(!anchor||anchor.hidden)return;
   if(video.ended)video.currentTime=0;
   closing=false;dialog.classList.remove('folding');
+  video.controls=false;
+  reveal.hidden=false;
   foley.buzz(18);
   dialog.showModal();
   opened=true;
   playerMotion=fold(true);
-  video.play().catch(()=>{})
+  const opening=playerMotion;
+  video.play().catch(()=>{if(playerMotion===opening)showControls()})
  }
  function close(){
   if(closing||!dialog.open)return;
@@ -41,7 +56,7 @@ const rinkClip=(()=>{
   }
  }
  video.onended=close;
- dialog.querySelector('button').onclick=close;
+ dialog.querySelector('.rinkClose').onclick=close;
  // The modal covers the footer, so give the rink clip its own forward arrow.
  const skip=document.querySelector('footer #next').cloneNode(true);
  skip.removeAttribute('id');skip.className='rinkSkip';

@@ -72,9 +72,12 @@ function enterKitchen(root,sheet){
  sheet.after(reverse);
  let frame;
  const start=performance.now();
+ let span=root.clientWidth+root.clientHeight;
+ const observer=new ResizeObserver(()=>{span=root.clientWidth+root.clientHeight});
+ observer.observe(root);
  function turn(now){
   const u=Math.min(1,Math.max(0,(now-start)/980));
-  const distance=(root.clientWidth+root.clientHeight)*u*(1.6-.6*u);
+  const distance=span*u*(1.6-.6*u);
   const edge=distance+'px';
   sheet.style.clipPath='polygon('+edge+' 0, 200vw 0, 200vw 200vh, 0 200vh, 0 '+edge+')';
   reverse.style.clipPath='polygon(0 0,'+edge+' 0,0 '+edge+')';
@@ -85,7 +88,7 @@ function enterKitchen(root,sheet){
  }
  function clear(){
   cancelAnimationFrame(frame);
-  reverse.remove();
+  observer.disconnect();reverse.remove();
   sheet.style.clipPath='';
   sheet.inert=false;sheet.hidden=true;
   sheet.shadowRoot.replaceChildren()
@@ -99,9 +102,7 @@ function animateKitchen(scene,button){
  const {ready}=kitchenBeats;
  let start,frame,elapsed=0,hiddenAt=0;
  let titleAnimations=[];
- const track=new Audio();
- track.preload='metadata';
- track.src='sound/kitchen.mp3';
+ const track=takeTrack(12);
  let audioStarted=false,disposed=false;
  function playSound(t){
   if(document.hidden||rm.matches||t>=ready)return;

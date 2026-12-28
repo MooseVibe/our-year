@@ -62,7 +62,30 @@ function face(g,skin,smile,effort,kiss,blink,counting=false,short=false,pout=0,d
 }
 return {ink,cream,coral,gold,pine,pi,sin,cos,clamp,mix,local,path,oval,line,face}
 }
-function mountTurnik(root,onFinish){
+function parkGrain(W,H){
+ const g=document.createElement('canvas'),ctx=g.getContext('2d');
+ g.id='grain';g.setAttribute('aria-hidden','true');g.width=W;g.height=H;
+ let seed=7;
+ // Fold the high bits back into the low 31 bits. This is the same
+ // Park–Miller sequence as the scene, without floating-point % per pixel.
+ function random(){
+  const product=seed*16807;
+  seed=(product&0x7fffffff)+Math.floor(product/2147483648);
+  if(seed>=2147483647)seed-=2147483647;
+  return seed/2147483647
+ }
+ const im=ctx.createImageData(W,H),data=im.data;
+ for(let i=0;i<data.length;i+=4){
+  const value=Math.floor(random()*255);
+  data[i]=data[i+1]=data[i+2]=value;data[i+3]=150
+ }
+ ctx.putImageData(im,0,0);
+ for(let j=0;j<650;j++){
+ let x=random()*W,y=random()*H;ctx.fillStyle=random()<.5?'#fff5':'#0004';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+random()*5,y+random()*2);ctx.lineTo(x+2,y-1);ctx.fill()
+ }
+ return g
+}
+function mountTurnik(root,onFinish,grain){
 const embedded=!!onFinish;
 root.innerHTML=turnikStage;
 if(embedded)root.querySelector('style').textContent+=`
@@ -87,13 +110,9 @@ function random(){seed=seed*16807%2147483647;return seed/2147483647}
 function resize(){
  ratio=Math.min(devicePixelRatio,1.5);W=$('main').clientWidth;H=$('main').clientHeight;scale=Math.min(W/470,H/800)*ratio;
  art.width=W*ratio;art.height=H*ratio;
- const g=$('#grain'),ctx=g.getContext('2d');g.width=W;g.height=H;
- let im=ctx.createImageData(W,H);seed=7;
- for(let i=0;i<im.data.length;i+=4){const value=Math.floor(random()*255);im.data[i]=im.data[i+1]=im.data[i+2]=value;im.data[i+3]=150}
- ctx.putImageData(im,0,0);
- for(let j=0;j<650;j++){
- let x=random()*W,y=random()*H;ctx.fillStyle=random()<.5?'#fff5':'#0004';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+random()*5,y+random()*2);ctx.lineTo(x+2,y-1);ctx.fill()
- }
+ const g=grain?.width===W&&grain.height===H?grain:parkGrain(W,H);
+ grain=null;
+ $('#grain').replaceWith(g);
 }
 function foliage(x,y,r,color,detail){
  local(x,y,0,r,r,()=>{

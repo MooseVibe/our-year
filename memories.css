@@ -39,7 +39,14 @@ main:has(.memoryStage) footer button{pointer-events:auto}
  position:absolute;left:50%;top:50%;translate:-50% -50%;
  display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;
 }
-.memoryFrame video{object-fit:contain}
+.memoryFrame video{object-fit:contain;opacity:0}
+.memoryFrame video.presented{opacity:1}
+@media(prefers-reduced-motion:no-preference){
+ .memoryFrame video{transition:opacity .12s linear}
+}
+.memoryStage:is([data-phase=tour],[data-phase=unfold]) .memoryFrame{
+ pointer-events:none;background-color:rgb(38 24 36 / clamp(0,calc(var(--focus) * 2 - .35),1))
+}
 .memoryFrame.focused img{object-fit:contain}
 [data-phase=detail] .memoryFrame video{pointer-events:auto}
 .memoryPlay{
@@ -97,6 +104,7 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 
 /* Clip the oversized square to its own viewport before sliding it sideways. */
 .memoryGlobe{overflow:hidden}
+.memorySurface{position:absolute;inset:0;overflow:hidden}
 .memoryFrame:not(.expanded){
  box-shadow:0 2px 0 #38205a9c,1px 5px 8px #18093766;
 }
@@ -126,4 +134,11 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 .tourMeter i::after{
  content:'';display:block;height:100%;background:#ffdf72;
  transform-origin:left;transform:scaleX(var(--fill,0));
+}
+
+.memoryChoices{position:absolute;left:50%;top:12%;z-index:1}
+.memoryChoices button{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
+.memoryChoices button:focus-visible{
+ width:auto;height:auto;clip-path:none;translate:-50% 0;padding:12px;
+ background:#231550;color:white;border-radius:12px
 }

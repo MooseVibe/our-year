@@ -1,6 +1,6 @@
 let memoryGrid,memoryGridHD;
 function prepareSharpGrid(){
- if(navigator.connection?.saveData)return Promise.resolve(null);
+ if(lightConnection())return Promise.resolve(null);
  if(!memoryGridHD){
   const image=new Image();
   image.fetchPriority='low';image.decoding='async';
@@ -34,50 +34,60 @@ function chooseMemoryStops(){
  return [photos[0],videos[0],photos[1],videos[1],photos[2]]
 }
 
-let firstMemoryTour=chooseMemoryStops();
+let firstMemoryTour=null;
 const warmedMedia=new Map();
+function releaseMemories(){
+ firstMemoryTour=null;
+ for(const {clip} of warmedMedia.values()){
+  if(!clip)continue;
+  clip.onloadeddata=clip.onerror=null;
+  clip.removeAttribute('src');clip.load()
+ }
+ warmedMedia.clear();memoryGrid=memoryGridHD=null
+}
 function warmMemories(){
- const plan=firstMemoryTour;
- if(!plan||navigator.connection?.saveData)return;
- const queue=[()=>prepareMemoryGrid('low'),prepareSharpGrid];
- const previewOnly=()=>navigator.connection?.downlink<2||/2g|3g/.test(navigator.connection?.effectiveType);
- let previewStarted=false;
+ if(firstMemoryTour||lightConnection()||document.hidden)return;
+ const plan=firstMemoryTour=chooseMemoryStops();
+ const queue=[()=>prepareMemoryGrid('low')];
+ // The first landing matters more than the high-resolution overview.
  for(const index of plan){
-  const frame=memoryFrames[index];
   queue.push(async()=>{
    const image=new Image();
    image.fetchPriority='low';image.decoding='async';
-   image.src='memories/'+frame.id+'.webp';
+   image.src='memories/'+memoryFrames[index].id+'.webp';
    await image.decode();
    if(firstMemoryTour===plan)warmedMedia.set(index,{image})
   })
  }
+ queue.push(prepareSharpGrid);
  for(const index of plan.filter(i=>memoryFrames[i].video)){
   queue.push(()=>new Promise(resolve=>{
    const item=warmedMedia.get(index);
    if(!item){resolve();return}
    const clip=item.clip=document.createElement('video');
    clip.muted=true;clip.playsInline=true;clip.preload='auto';
-   clip.oncanplaythrough=clip.onerror=()=>{clip.oncanplaythrough=clip.onerror=null;resolve()};
+   // Some mobile browsers never signal canplaythrough for a paused clip.
+   const timeout=setTimeout(done,4500);
+   function done(){
+    clearTimeout(timeout);clip.onloadeddata=clip.onerror=null;resolve()
+   }
+   clip.onloadeddata=clip.onerror=done;
    clip.src='memories/'+memoryFrames[index].id+'.mp4'
   }))
  }
  async function nextAsset(){
   if(firstMemoryTour!==plan||!queue.length)return;
-  if(!document.hidden&&!Array.from(document.querySelectorAll('video')).some(clip=>!clip.paused)){
-   const connection=navigator.connection;
-   if(connection?.saveData)return;
-   if(previewStarted&&previewOnly())return;
-   previewStarted=true;
+  if(!document.hidden&&!lightConnection()&&!Array.from(document.querySelectorAll('video')).some(clip=>!clip.paused)){
    try{await queue.shift()()}catch{/* Retry on demand in the gallery. */}
   }
-  setTimeout(schedule,1800)
+  if(firstMemoryTour===plan&&queue.length)setTimeout(schedule,900)
  }
  function schedule(){
-  if(window.requestIdleCallback)requestIdleCallback(nextAsset,{timeout:2500});
+  if(firstMemoryTour!==plan)return;
+  if(window.requestIdleCallback)requestIdleCallback(nextAsset,{timeout:2000});
   else nextAsset()
  }
- setTimeout(schedule,3500)
+ schedule()
 }
 
 function memoriesScene(root, previous){
@@ -91,7 +101,28 @@ function memoriesScene(root, previous){
  firstMemoryTour=null;
  const grid=prepareMemoryGrid();
  const pool=[];
- let atlas=null,flightSpeed=0;
+ let atlas=null,flightSpeed=0,tiles=null,paintFrame=0;
+ // Bake rounded corners and play marks once, outside the gesture loop.
+ function tileSheet(image){
+  const grid=document.createElement('canvas'),side=image.naturalWidth/10;
+  grid.width=image.naturalWidth;grid.height=image.naturalHeight;
+  const pen=grid.getContext('2d');
+  if(!pen||!pen.roundRect)return image;
+  pen.beginPath();
+  frames.forEach((frame,i)=>pen.roundRect(i%10*side,Math.floor(i/10)*side,side,side,side*.06));
+  pen.clip();pen.drawImage(image,0,0);
+  frames.forEach((frame,i)=>{
+   if(!frame.video)return;
+   const x=(i%10+.82)*side,y=(Math.floor(i/10)+.82)*side;
+   pen.fillStyle='#0a0a17a6';pen.beginPath();pen.arc(x,y,.106*side,0,Math.PI*2);pen.fill();
+   pen.fillStyle='white';pen.beginPath();pen.moveTo(x-.03*side,y-.05*side);
+   pen.lineTo(x+.05*side,y);pen.lineTo(x-.03*side,y+.05*side);pen.fill()
+  });
+  return grid
+ }
+ function requestPaint(){
+  if(!paintFrame)paintFrame=requestAnimationFrame(paint)
+ }
  const sheet=document.createElement('canvas');
  sheet.className='flightSheet';sheet.hidden=true;
  const ink=sheet.getContext('2d',{alpha:true});
@@ -109,7 +140,27 @@ function memoriesScene(root, previous){
  const stage=root.firstElementChild,select=query=>stage.querySelector(query);
  const globe=select('.memoryGlobe'),header=select('.memoryHeader');
  stage.style.setProperty('--folds',document.querySelector('main .grain')?.style.backgroundImage||'none');
- globe.append(sheet);
+ // Keep the touch surface stationary when the image slides away.
+ const surface=document.createElement('div');
+ surface.className='memorySurface';
+ surface.append(sheet);globe.append(surface);
+ // Keep individual photos reachable by keyboard and screen reader on the canvas.
+ const choices=document.createElement('div');
+ choices.className='memoryChoices';
+ frames.forEach((frame,index)=>{
+  const button=document.createElement('button');
+  button.textContent=(frame.video?'Видео ':'Фото ')+(index+1)+' / '+frames.length;
+  button.onclick=e=>{
+   e.stopPropagation();
+   const row=Math.round(camera.y),col=Math.round(camera.x);
+   const shift=(index-tileAt(col,row).index+frames.length)%frames.length;
+   const x=col+(shift>frames.length/2?shift-frames.length:shift);
+   camera.x=x;camera.y=row+stagger(x);globe.focus({preventScroll:true});
+   openFrame(tileAt(x,row))
+  };
+  choices.append(button)
+ });
+ stage.append(choices);
  const meter=select('.tourMeter'),driftRate=.00016;
  let advance=null,tourPress=null;
  let interrupted=false,pinch=null,ignorePinchClick=false;
@@ -128,8 +179,10 @@ function memoriesScene(root, previous){
  }
  function mount(tile){
   const frame=frames[tile.index];
-  const button=pool.pop()||document.createElement('button');
-  button.type='button';button.className='memoryFrame';button.style.clipPath='';
+  // The keyboard controls live in memoryChoices. A flying tile is never a native button.
+  const button=pool.pop()||document.createElement('div');
+  button.className='memoryFrame';button.removeAttribute('style');
+  button.setAttribute('role','img');
   button.dataset.frame=tile.index;
   button.setAttribute('aria-label',(frame.video?'Видео ':'Фото ')+(tile.index+1));
   button.replaceChildren();
@@ -145,21 +198,24 @@ function memoriesScene(root, previous){
    badge.textContent='▶';button.append(badge)
   }
   button.dataset.position=tile.id;
-  globe.append(button);mounted.set(tile.id,button);
+  surface.append(button);mounted.set(tile.id,button);
   return button
  }
  function setPhase(value){
   if(value!=='tour'){
    advance=null;meter.classList.remove('show')
   }
+  choices.hidden=value!=='free'||!atlas;
   stage.dataset.phase=value;
   header.hidden=!['title','unfold'].includes(value);
  }
  function measure(){
   const w=globe.clientWidth,h=globe.clientHeight;
   const base=Math.sqrt(w*h)*.192;
-  size={w,h,base};
-  if(sheet.width!==w||sheet.height!==h){sheet.width=w;sheet.height=h}
+  const scale=Math.min(2,devicePixelRatio,Math.sqrt(2400000/Math.max(1,w*h)));
+  size={w,h,base,scale};
+  const width=Math.round(w*scale),height=Math.round(h*scale);
+  if(sheet.width!==width||sheet.height!==height){sheet.width=width;sheet.height=height}
   stage.style.setProperty('--card-size',base+'px');
   stage.style.setProperty('--full-size',Math.max(w,h)+'px');
   if(gridReady||stage.dataset.phase!=='title')paint()
@@ -174,32 +230,50 @@ function memoriesScene(root, previous){
   return `matrix3d(${(rx-x+g*rx)/base},${(ry-y+g*ry)/base},0,${g/base},
     ${(lx-x+h*lx)/base},${(ly-y+h*ly)/base},0,${h/base},0,0,1,0,${x},${y},0,1)`
  }
+ // Invert the free globe projection to pick a tile without querying layout per card.
+ function pick(clientX,clientY){
+  const rect=globe.getBoundingClientRect(),{w,h,base}=size;
+  const x=clientX-rect.left-w/2,y=clientY-rect.top-h/2;
+  const radius=Math.max(w,h)*(.42+.139*camera.zoom);
+  const edge=Math.hypot(x,y)/radius;
+  if(edge>=.95)return null;
+  const unit=1.18*base*camera.zoom*Math.sqrt(1-edge*edge);
+  const u=camera.x+x/unit,col=Math.round(u),v=camera.y+y/unit-stagger(col);
+  return tileAt(col,Math.round(v))
+ }
  function paint(){
+  cancelAnimationFrame(paintFrame);paintFrame=0;
   if(!alive||(!gridReady&&stage.dataset.phase==='title'))return;
   const {w,h,base}=size;
   if(!base)return;
   const focus=camera.focus;
   const pitch=base*camera.zoom;
-  const gap=.035*(1-focus);
-  const cell=mix(pitch,Math.max(w,h),focus);
+  const gap=.035;
+  const detail=stage.dataset.phase==='detail'||!!pinch;
+  const tour=stage.dataset.phase==='tour'||stage.dataset.phase==='unfold';
+  const cell=detail?pitch:mix(pitch,Math.max(w,h),focus);
   // Radial projection of a rotating hemisphere. Both axes share one circular horizon.
   const radius=Math.max(w,h)*(.42+.139*camera.zoom);
-  const bend=1-focus;
+  const bend=detail?1:1-focus;
   function project(x,y){
    const ratio=cell/radius*1.18;
    const factor=mix(1,1.18/Math.sqrt(1+(x*x+y*y)*ratio*ratio),bend);
    return [w/2+x*cell*factor,h/2+y*cell*factor]
   }
-  const flying=atlas&&ink&&stage.dataset.phase!=='free'&&stage.dataset.phase!=='detail';
+  const flying=atlas&&ink;
+  const grid=tiles||atlas,side=grid?.width/10;
+  const blur=smooth(clamp(flightSpeed*1.4,0,1));
+  const scale=size.scale;
   const draw=!!flying&&focus<1;
   if(sheet.hidden===draw)sheet.hidden=!draw;
   if(draw){
    ink.resetTransform();
-   ink.clearRect(0,0,w,h)
+   ink.clearRect(0,0,sheet.width,sheet.height)
   }
   const visible=new Set();
   const extent=1+1.4*bend;
-  const nx=Math.ceil(w*.5*extent/cell+1),ny=Math.ceil(h*.5*extent/cell+1);
+  const nx=focus===1?0:Math.ceil(w*.5*extent/cell+1);
+  const ny=focus===1?0:Math.ceil(h*.5*extent/cell+1);
   const half=.5-gap;
   for(let col=Math.round(camera.x)-nx;col<=Math.round(camera.x)+nx;col++){
    const x=col-camera.x,centerRow=Math.round(camera.y-stagger(col));
@@ -209,27 +283,23 @@ function memoriesScene(root, previous){
     const margin=cell*.74;
     if(cx < -margin||cx>w+margin||cy < -margin||cy>h+margin)continue;
     const edge=Math.hypot(cx-w/2,cy-h/2)/radius;
-    const id=key(col,row),active=id===outgoing?.id?outgoing:selected,current=id===active?.id;
+    const id=selected||!flying?key(col,row):null;
+    const active=id===outgoing?.id?outgoing:selected,current=!!active&&id===active.id;
     if(!current&&(edge>=.95||focus===1))continue;
     const fade=1-smooth(clamp((edge-.77)/.18,0,1));
     const opacity=(1-focus)*fade*(1-.25*edge**2);
-    if(flying&&!(current&&focus>0)&&(!video||mounted.get(id)!==video.parentNode)){
+    if(flying&&!(current&&focus>0)){
      // Approximate the local tangent with two projected axes on a single surface.
      const [left,top]=project(x-half,y-half),[right,bottom]=project(x+half,y+half);
      const [ax,ay]=project(x+half,y-half),[bx,by]=project(x-half,y+half);
      const vx=(right-left+ax-bx)/2,vy=(bottom-top+ay-by)/2;
      const wx=right-left-vx,wy=bottom-top-vy;
-     ink.setTransform(vx,vy,wx,wy,cx-(vx+wx)/2,cy-(vy+wy)/2);
-     ink.globalAlpha=opacity*.39;
-     ink.fillStyle='#1f093d';
-     ink.fillRect(.012,.043,1,1);
+     ink.setTransform(vx*scale,vy*scale,wx*scale,wy*scale,(cx-(vx+wx)/2)*scale,(cy-(vy+wy)/2)*scale);
      const index=((col+row*8)%frames.length+frames.length)%frames.length;
      const sx=index%10,sy=Math.floor(index/10);
-     // A small prefiltered atlas softens fast motion without filtering the whole screen.
-     const blur=smooth(clamp(flightSpeed*1.4,0,1));
      if(blur<1){
       ink.globalAlpha=opacity;
-      ink.drawImage(atlas,sx*160+1,sy*160+1,158,158,0,0,1,1)
+      ink.drawImage(grid,sx*side+1,sy*side+1,side-2,side-2,0,0,1,1)
      }
      if(blur){
       ink.globalAlpha=opacity*blur;
@@ -239,7 +309,7 @@ function memoriesScene(root, previous){
     }
     const el=mounted.get(id)||mount(tileAt(col,row));
     visible.add(id);
-    el.style.opacity=current?1:opacity;
+    el.style.opacity=current?(tour?mix(opacity,1,smooth(Math.min(1,focus*6))):1):opacity;
     el.style.zIndex=current?100:Math.round(50-15*edge);
     // Give the compositor a screen-sized surface, including during the approach.
     const expanded=current&&focus>0;
@@ -249,6 +319,15 @@ function memoriesScene(root, previous){
      el.style.transform='none';
      el.style.left=(w-Math.max(w,h))/2+'px';
      el.style.top=(h-Math.max(w,h))/2+'px'
+    }else if(expanded&&detail){
+     // Move the card centre independently of its growth, including edge tiles.
+     const side=Math.max(w,h);
+     const [left,top]=project(x-half,y-half),[right,bottom]=project(x+half,y+half);
+     const [ax,ay]=project(x+half,y-half),[bx,by]=project(x-half,y+half);
+     const a=mix((right-left+ax-bx)/2,side,focus),b=(bottom-top+ay-by)/2*(1-focus);
+     const c=(right-left-ax+bx)/2*(1-focus),d=mix((bottom-top-ay+by)/2,side,focus);
+     el.style.left=el.style.top='';
+     el.style.transform='matrix('+[a/side,b/side,c/side,d/side,cx-(a+c)/2,cy-(b+d)/2].join(',')+')'
     }else{
      el.style.left=el.style.top='';
      el.style.transform=projectSquare(project(x-half,y-half),project(x+half,y-half),
@@ -271,9 +350,14 @@ function memoriesScene(root, previous){
       const vertical=trim*Math.max(0,1-width/ratio),horizontal=trim*Math.max(0,1-width);
       el.style.clipPath='inset('+vertical+'% '+horizontal+'% round '+Math.min(5,(1-focus)*15)+'%)'
      }else el.style.clipPath='';
-     img.style.width=width*100+'%';
-     img.style.height=width/ratio*100+'%';
-     if(video?.parentNode===el){video.style.width=img.style.width;video.style.height=img.style.height}
+     // Lay media out once at its fitted size. Animate the crop on the compositor.
+     img.style.width=fitWidth*100+'%';
+     img.style.height=fitWidth/ratio*100+'%';
+     img.style.scale=String(width/fitWidth);
+     if(video?.parentNode===el){
+      video.style.width=img.style.width;video.style.height=img.style.height;
+      video.style.scale=img.style.scale
+     }
     }else if(el.classList.contains('focused')){
      el.style.clipPath='';el.firstElementChild.remove();el.classList.remove('focused')
     }
@@ -298,7 +382,7 @@ function memoriesScene(root, previous){
   const ease=t=>t*t*t*(10+t*(-15+6*t));
   const dx=target.x-from.x,dy=target.y-from.y;
   const arc=flight?(Math.random()-.5)*.23:0;
-  let swept=false,elapsed=0,last=start;
+  let elapsed=0,last=start;
   function tick(now){
    // A missed frame must not teleport the camera several rows ahead.
    elapsed+=clamp(now-last,0,flight?34:duration);last=now;
@@ -313,13 +397,12 @@ function memoriesScene(root, previous){
     camera={x:from.x+dx*travel-dy*arc*speed,y:from.y+dy*travel+dx*arc*speed,
      zoom:mix(from.zoom,target.zoom,smooth(t))-.19*speed,focus:retreat+arrival};
     if(!retreat)outgoing=null;
-    if(!swept&&u>.20){swept=true;foley.play('wind')}
+
     flightSpeed=speed
    }else{
-    const travel=smooth(t);
-    const approach=target.focus&&!from.focus?smooth(clamp((t-.28)/.72,0,1)):travel;
+    const travel=rollOut?smooth(t):1-(1-t)**3*(1+2*t);
     camera={x:mix(from.x,target.x,travel),y:mix(from.y,target.y,travel),
-     zoom:mix(from.zoom,target.zoom,travel),lift:(from.lift||0)*(1-travel),focus:mix(from.focus,target.focus,approach)}
+     zoom:mix(from.zoom,target.zoom,travel),lift:(from.lift||0)*(1-travel),focus:mix(from.focus,target.focus,travel)}
    }
    if(t===1)camera=target;
    // Ramp up to the globe's cruising speed while the camera pulls back.
@@ -339,8 +422,13 @@ function memoriesScene(root, previous){
  });
  function startClip(clip,el){
   video=clip;
+  // Keep the decoded photo visible until the video actually submits its first frame.
+  const reveal=()=>{if(alive&&video===clip)clip.classList.add('presented')};
+  if(clip.requestVideoFrameCallback)clip.requestVideoFrameCallback(reveal);
+  else clip.addEventListener('playing',()=>requestAnimationFrame(reveal),{once:true});
   el.append(clip);
   sound=foley.memorySound(clip);
+  sound?.fade(0,0);sound?.fade(1,.16);
   clip.muted=false;
   audioButton.hidden=foley.audioRunning;
   clip.play().catch(()=>{
@@ -367,15 +455,19 @@ function memoriesScene(root, previous){
  },true);
  function stopVideo(){
   sound?.disconnect();sound=null;
-  if(video){video.ontimeupdate=video.onerror=null;video.pause();video.remove();video=null}
+  if(video){
+   video.ontimeupdate=video.onerror=null;video.pause();video.remove();
+   video.removeAttribute('src');video.load();video=null
+  }
  }
- function drift(){
+ function drift(rolling=false){
   cancelAnimationFrame(raf);
   let last=performance.now();
+  const start=last;
   function tick(now){
-   const elapsed=Math.min(now-last,64);
+   const elapsed=clamp(now-last,0,64);
    last=now;
-   camera.x+=elapsed*driftRate;
+   camera.x+=elapsed*driftRate*(rolling?1:smooth(clamp((now-start)/650,0,1)));
    paint();
    raf=requestAnimationFrame(tick)
   }
@@ -384,14 +476,15 @@ function memoriesScene(root, previous){
  function resumeAfterIdle(rolling=false){
   clearTimeout(timer);clearTimeout(driftTimer);
   if(stage.dataset.phase!=='free'||points.size||document.hidden||reduced.matches)return;
-  if(rolling)drift();else driftTimer=setTimeout(drift,650);
+  if(rolling)drift(true);else driftTimer=setTimeout(drift,850);
  }
  function manual(rolling=false){
   clearTimeout(timer);clearTimeout(driftTimer);cancelAnimationFrame(raf);stopVideo();paper?.remove();
   resetStrip();neighbors.clear();previews.clear();outgoing=null;detailGesture=null;queued=null;
   flightSpeed=0;camera.focus=0;camera.lift=0;selected=null;origin=null;
   setPhase('free');paint();resumeAfterIdle(rolling);
-  if(!globe.classList.contains('sharpGrid'))loadSharpGrid()
+  if(!globe.classList.contains('sharpGrid'))loadSharpGrid();
+  if(!lightConnection()&&!document.hidden)closing.prepareGreeting()
  }
  function playback(frame){
   const video=document.createElement('video');
@@ -400,7 +493,7 @@ function memoriesScene(root, previous){
   return video
  }
  function warmNeighbors(){
-  if(!selected||navigator.connection?.saveData)return;
+  if(!selected||lightConnection())return;
   const ids=[-1,1].map(d=>(selected.index+d+frames.length)%frames.length);
   for(const key of neighbors.keys())if(!ids.includes(key))neighbors.delete(key);
   for(const key of previews.keys())if(!ids.includes(key))previews.delete(key);
@@ -433,24 +526,18 @@ function memoriesScene(root, previous){
   outgoing=automatic&&camera.focus?selected:null;
   selected=tile;
   const intro=stage.dataset.phase==='unfold';
-  if(automatic){
-   if(outgoing){foley.paper('slide');foley.buzz(8)}
-  }
-  else{
-   foley.buzz(14);
-   foley.paper('card')
-  }
+  if(!automatic)foley.buzz(7);
   const media=prepared||(queued?.index===tile.index?queued:prepareFrame(tile.index));
   if(!automatic)warmNeighbors();
   queued=null;
   media.ready.then(image=>{
    if(alive&&selected===tile&&image){tile.full=image;paint()}
   });
-  animate({x:tile.x,y:tile.y,zoom:automatic?1:camera.zoom,focus:1},automatic?(intro?2440:1750+Math.random()*320):prepared?420*(1-camera.focus):760,()=>{
+  animate({x:tile.x,y:tile.y,zoom:automatic?1:camera.zoom,focus:1},automatic?(intro?2440:1750+Math.random()*320):prepared?Math.max(100,320*(1-camera.focus)):390,()=>{
    if(intro)setPhase('tour');
-   if(automatic)foley.buzz(12);
+
    const el=mounted.get(tile.id);
-   if(media.clip){
+   if(media.clip&&el){
     startClip(media.clip,el)
    }
    paint();arrived?.();
@@ -480,7 +567,7 @@ function memoriesScene(root, previous){
    }
    approach(tile,true,()=>{
     if(stops.length)queued=prepareFrame(stops[0]);
-    else if(!navigator.connection?.saveData)closing.prepareGreeting();
+    else if(!lightConnection())closing.prepareGreeting();
     if(!globe.classList.contains("sharpGrid"))loadSharpGrid();
     const clip=video,bar=meter.children[count-stops.length-1];
     const start=performance.now(),photoMs=1550,videoSeconds=2.85;
@@ -511,37 +598,37 @@ function memoriesScene(root, previous){
  function closeDetail(){
   if(!origin)return;
   resetStrip();detailGesture=null;points.clear();
-  foley.buzz(9);foley.paper('slide');
+  foley.buzz(5);
   const destination=origin;origin=null;
-  sound?.fade(0,Math.max(.14,.48*camera.focus));
-  animate(destination,Math.max(180,570*camera.focus),manual)
+  sound?.fade(0,Math.max(.09,.24*camera.focus));
+  animate(destination,Math.max(160,330*camera.focus),manual)
  }
  function openFrame(tile){
   if(stage.dataset.phase==='detail'){closeDetail();return}
-  manual();clearTimeout(timer);clearTimeout(driftTimer);origin={...camera};setPhase('detail');
+  cancelAnimationFrame(raf);clearTimeout(timer);clearTimeout(driftTimer);origin={...camera};setPhase('detail');
   approach(tile,false)
  }
  function changeZoom(factor){
-  camera.zoom=clamp(camera.zoom*factor,.76,2.46);paint()
+  camera.zoom=clamp(camera.zoom*factor,.76,2.46);requestPaint()
  }
- function rotate(dx,dy){
-  const sensitivity=1/(size.base*camera.zoom);
-  camera.x-=dx*sensitivity;
-  camera.y-=dy*sensitivity;
-  paint()
+ function rotate(dx,dy,immediate=false){
+  const sensitivity=1/(1.18*size.base*camera.zoom);
+  camera.x-=dx*sensitivity;camera.y-=dy*sensitivity;
+  if(immediate)paint();else requestPaint()
  }
  function coast(){
-  if(reduced.matches||performance.now()-lastMove>88)return;
+  if(reduced.matches||performance.now()-lastMove>88)return false;
   let last=performance.now();
+  const decay=265;
   function tick(now){
-   const elapsed=Math.min(33,now-last);last=now;
-   const friction=Math.exp(-elapsed/125);
+   const elapsed=clamp(now-last,0,64);last=now;
+   const friction=Math.exp(-elapsed/decay),distance=decay*(1-friction);
+   rotate(momentum.x*distance,momentum.y*distance,true);
    momentum.x*=friction;momentum.y*=friction;
-   if(Math.hypot(momentum.x,momentum.y)<.018)return;
-   rotate(momentum.x*elapsed,momentum.y*elapsed);
+   if(Math.hypot(momentum.x,momentum.y)<.022){resumeAfterIdle();return}
    raf=requestAnimationFrame(tick)
   }
-  raf=requestAnimationFrame(tick)
+  raf=requestAnimationFrame(tick);return true
  }
  function beginPinch(){
   const [a,b]=points.values();
@@ -557,7 +644,7 @@ function memoriesScene(root, previous){
     if(d<nearest){nearest=d;frame=el}
    }
   }
-  const tile=frame&&tileAt(...frame.dataset.position.split(',').map(Number));
+  const tile=frame?tileAt(...frame.dataset.position.split(',').map(Number)):pick(x,y);
   pinch={tile,start:{...camera},distance:Math.max(12,Math.hypot(a.x-b.x,a.y-b.y)),ratio:1};
   dragged=ignorePinchClick=true;
   for(const id of points.keys())globe.setPointerCapture(id)
@@ -581,14 +668,15 @@ function memoriesScene(root, previous){
    camera.focus=.94*smooth(clamp((ratio-1.55)/1.3,0,1));
    selected=camera.focus?tile:null
   }
-  paint()
+  requestPaint()
  }
  function resetStrip(){
   strip?.el.remove();strip=null;settling=false;
-  globe.style.translate=''
+  surface.style.translate=''
  }
  function slideBy(dx){
   const direction=dx<0?1:-1;
+  if(!dx&&strip){positionStrip(0);return}
   if(strip?.direction!==direction){
    resetStrip();
    const tile=tileAt(selected.x+direction,selected.y-stagger(selected.x));
@@ -619,47 +707,73 @@ function memoriesScene(root, previous){
  function positionStrip(dx){
   const {direction}=strip;
   strip.dx=clamp(dx,-size.w,size.w);
-  globe.style.translate=strip.dx+'px';
+  surface.style.translate=strip.dx+'px';
   strip.el.style.translate=(strip.dx+direction*size.w)+'px'
  }
- function finishSlide(commit){
+ function finishSlide(commit,velocity=0){
   const next=strip;
   if(!next)return;
   const {direction,tile,media,dx}=next;
-  settling=true;
-  const start=performance.now(),duration=reduced.matches?0:commit?280:190;
-  if(commit){sound?.fade(0,.23);foley.buzz(12);foley.paper('leaf')}
+  settling=true;next.finish=tick;
+  next.land=commit?land:null;
+  const target=commit?-direction*size.w:0;
+  const remaining=target-dx;
+  const start=performance.now(),duration=reduced.matches?0:clamp(Math.abs(remaining)/(.95+Math.abs(velocity)*.42),150,305);
+  // Cubic Hermite with the release velocity and a stationary landing.
+  const slope=remaining?clamp(velocity*duration/remaining,0,3):0;
+  if(commit){sound?.fade(0,.13);foley.buzz(5)}
   function tick(now){
-   if(strip!==next||!alive)return;
+   if(strip!==next||next.finish!==tick||!alive)return;
    const t=duration?clamp((now-start)/duration,0,1):1;
-   positionStrip(mix(dx,commit?-direction*size.w:0,1-(1-t)**3));
+   positionStrip(mix(dx,target,smooth(t)+slope*t*(1-t)**2));
    if(t<1){raf=requestAnimationFrame(tick);return}
    if(!commit){resetStrip();return}
    // Commit the slide as soon as a preview is usable. HD can finish afterwards.
-   const ready=tile.full||next.preview.naturalWidth?Promise.resolve(tile.full||next.preview):media.ready;
-   ready.then(image=>{
-    if(strip!==next||!alive)return;
-    resetStrip();
-    if(!image){sound?.fade(1,.18);return}
-    stopVideo();
-    tile.full=tile.full||image;selected=tile;warmNeighbors();
-    camera={x:tile.x,y:tile.y,focus:1,zoom:1};
-    origin={...camera,focus:0};
-    paint();
-    if(media.clip){
-     startClip(media.clip,mounted.get(tile.id));
-     paint()
+   const image=tile.full||(next.preview.naturalWidth&&next.preview);
+   if(image)land(image);
+   else if(atlas)land(null);
+   else media.ready.then(land)
+  }
+  function land(image){
+   if(strip!==next||next.finish!==tick||!alive)return;
+   resetStrip();
+   if(!image&&!atlas){sound?.fade(1,.18);return}
+   if(!image){
+    const preview=next.preview;
+    preview.onload=()=>{
+     if(alive&&selected===tile&&!tile.full){tile.full=preview;requestPaint()}
     }
-   })
+   }
+   stopVideo();
+   tile.full=tile.full||image;selected=tile;warmNeighbors();
+   // Return to the same globe scale and framing after browsing neighbours.
+   origin={...origin,x:origin.x+tile.x-camera.x,y:origin.y+tile.y-camera.y};
+   camera={x:tile.x,y:tile.y,focus:1,zoom:camera.zoom};
+   paint();
+   if(media.clip){
+    startClip(media.clip,mounted.get(tile.id));
+    paint()
+   }
   }
   raf=requestAnimationFrame(tick)
  }
  function detailDown(e){
-  if(settling||!origin||(camera.focus!==1&&!detailGesture)){ignorePinchClick=true;return}
+  if(!origin||(camera.focus!==1&&!detailGesture)){ignorePinchClick=true;return}
+  // A second swipe can catch the strip anywhere during its glide.
+  if(settling&&strip?.land&&Math.abs(strip.dx)>.8*size.w){
+   const image=strip.tile.full||(strip.preview.naturalWidth&&strip.preview);
+   if(image){cancelAnimationFrame(raf);strip.land(image)}
+  }
+  const catchSlide=settling&&strip;
+  if(catchSlide){
+   cancelAnimationFrame(raf);settling=false;strip.finish=null;
+   sound?.fade(1,.08);ignorePinchClick=true
+  }
   points.set(e.pointerId,{x:e.clientX,y:e.clientY});
   globe.setPointerCapture(e.pointerId);
   if(points.size===1){
-   detailGesture={x:e.clientX,y:e.clientY,time:performance.now(),start:{...camera}};
+   detailGesture={x:e.clientX,y:e.clientY,time:performance.now(),vx:0,vy:0,start:{...camera}};
+   if(catchSlide){detailGesture.x-=strip.dx;detailGesture.axis='x'}
   }else{
    resetStrip();
    const [a,b]=points.values();
@@ -669,7 +783,11 @@ function memoriesScene(root, previous){
   }
  }
  function detailMove(e){
-  const g=detailGesture;
+  const g=detailGesture,prev=points.get(e.pointerId);
+  const now=performance.now(),dt=Math.max(4,now-g.time),alpha=1-Math.exp(-dt/32);
+  g.vx=mix(g.vx,(e.clientX-prev.x)/dt,alpha);
+  g.vy=mix(g.vy,(e.clientY-prev.y)/dt,alpha);
+  g.time=now;
   points.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(g.distance){
    if(points.size!==2)return;
@@ -679,7 +797,7 @@ function memoriesScene(root, previous){
    camera.zoom=mix(g.start.zoom,origin.zoom,progress);
    camera.x=mix(g.start.x,origin.x,progress**3);
    camera.y=mix(g.start.y,origin.y,progress**3);
-   paint();return
+   requestPaint();return
   }
   const dx=e.clientX-g.x,dy=e.clientY-g.y;
   if(Math.hypot(dx,dy)>6)ignorePinchClick=true;
@@ -690,22 +808,24 @@ function memoriesScene(root, previous){
    const travel=Math.abs(dy)/size.h;
    camera.lift=dy/(1+travel*1.9);
    camera.focus=1-Math.min(.66,travel*.95);
-   paint()
+   requestPaint()
   }
  }
  function detailEnd(cancelled){
   const g=detailGesture;detailGesture=null;
+  if(performance.now()-g.time>80)g.vx=g.vy=0;
   if(g.distance){
    if(!cancelled&&camera.focus<.73)closeDetail();
    else animate(g.start,190)
   }else if(g.axis==='y'){
    const distance=Math.abs(g.dy);
-   const speed=distance/Math.max(1,performance.now()-g.time);
+   const speed=g.vy*Math.sign(g.dy);
    if(!cancelled&&(distance>Math.min(115,size.h*.15)||distance>32&&speed>.42))closeDetail();
    else animate(g.start,215)
   }else if(strip){
    const distance=Math.abs(strip.dx);
-   finishSlide(!cancelled&&(distance>size.w*.2||distance>28&&distance/(performance.now()-g.time)>.42))
+   const speed=g.vx*Math.sign(strip.dx);
+   finishSlide(!cancelled&&speed>-.38&&(distance>size.w*.24||distance>16&&speed>.38),g.vx)
   }
  }
  stage.addEventListener('pointerdown',()=>{ignorePinchClick=false},true);
@@ -716,7 +836,8 @@ function memoriesScene(root, previous){
   if(e.detail&& (interrupted||dragged))return;
   if(stage.dataset.phase!=='free'){manual();return}
   const position=e.target.closest('.memoryFrame')?.dataset.position;
-  if(position)openFrame(tileAt(...position.split(',').map(Number)))
+  const tile=position?tileAt(...position.split(',').map(Number)):pick(e.clientX,e.clientY);
+  if(tile)openFrame(tile)
  });
  // Defer taking over the camera until a drag or pinch is intentional.
  function takeOver(){
@@ -743,7 +864,8 @@ function memoriesScene(root, previous){
    dragged=false;momentum={x:0,y:0};lastMove=performance.now()
   }
   points.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  manual();
+  if(interrupted)manual();
+  else{clearTimeout(driftTimer);cancelAnimationFrame(raf)}
   if(points.size===2)beginPinch()
  });
  globe.addEventListener('pointermove',e=>{
@@ -763,9 +885,9 @@ function memoriesScene(root, previous){
    updatePinch();
    return
   }else{
-   const now=performance.now(),dt=Math.max(10,now-lastMove);
+   const now=performance.now(),dt=Math.max(4,now-lastMove),alpha=1-Math.exp(-dt/36);
    lastMove=now;
-   momentum={x:.35*momentum.x+.65*dx/dt,y:.35*momentum.y+.65*dy/dt};
+   momentum={x:mix(momentum.x,clamp(dx/dt,-3,3),alpha),y:mix(momentum.y,clamp(dy/dt,-3,3),alpha)};
    rotate(dx,dy)
   }
   points.set(e.pointerId,{x,y})
@@ -787,8 +909,7 @@ function memoriesScene(root, previous){
    }else resumeAfterIdle();
    return
   }
-  if(dragged)coast();
-  resumeAfterIdle();
+  if(!dragged||!coast())resumeAfterIdle();
  });
  for(const type of ['pointercancel','lostpointercapture','pointerleave'])globe.addEventListener(type,e=>{
   if(tourPress?.pointerId===e.pointerId&&type!=='pointerleave')tourPress=null;
@@ -800,12 +921,15 @@ function memoriesScene(root, previous){
   else if(!points.size)resumeAfterIdle()
  });
  globe.addEventListener('wheel',e=>{
-  e.preventDefault();if(origin||pinch)return;manual();
+  e.preventDefault();if(origin||pinch)return;
+  if(stage.dataset.phase!=='free')manual();
+  cancelAnimationFrame(raf);resumeAfterIdle();
   const unit=e.deltaMode===1?16:e.deltaMode===2?size.h:1;
   if(e.ctrlKey||e.metaKey)changeZoom(Math.exp(-e.deltaY*unit*.003));
   else rotate(-e.deltaX*unit,-e.deltaY*unit)
  },{passive:false});
  stage.addEventListener('keydown',e=>{
+  if(choices.contains(e.target)){e.stopPropagation();return}
   if(stage.dataset.phase==='detail'){
    e.stopPropagation();
    if(e.key==='Escape')closeDetail();
@@ -813,6 +937,11 @@ function memoriesScene(root, previous){
     e.preventDefault();slideBy(e.key==='ArrowRight'?-1:1);finishSlide(true)
    }
    return
+  }
+  if(stage.dataset.phase==='free'&&['Enter',' '].includes(e.key)){
+   e.preventDefault();e.stopPropagation();
+   const col=Math.round(camera.x);
+   openFrame(tileAt(col,Math.round(camera.y-stagger(col))));return
   }
   const delta={ArrowLeft:[-42,0],ArrowRight:[42,0],ArrowUp:[0,-42],ArrowDown:[0,42]}[e.key];
   if(delta){e.preventDefault();e.stopPropagation();manual();rotate(...delta)}
@@ -826,26 +955,34 @@ function memoriesScene(root, previous){
  if(paper){
   stage.classList.add('fromHeart');
   stage.append(paper);
-  foley.paper('spread');
+
   paper.addEventListener('animationend',e=>{if(e.target===paper)paper.remove()})
  }
  setPhase('title');
  measure();resize.observe(globe);
  const lead=opening?(paper?2350:1660):0;
  const started=performance.now();
+ let sharpening=false;
  function loadSharpGrid(){
+  if(sharpening)return;
+  sharpening=true;
   prepareSharpGrid().then(sharp=>{
-   if(!alive||!sharp)return;
+   if(!alive||!sharp){sharpening=false;return}
    gridReady=true;
+   if(atlas){
+    if(tiles instanceof HTMLCanvasElement)tiles.width=1;
+    tiles=tileSheet(sharp)
+   }
    globe.classList.add('hasGrid','sharpGrid');
-   for(const el of mounted.values())el.querySelector('img[data-thumb]')?.remove()
+   for(const el of mounted.values())el.querySelector('img[data-thumb]')?.remove();
+   if(stage.dataset.phase==='free')requestPaint()
   });
  }
  grid.then(image=>{
   if(!alive)return;
   gridReady=Boolean(image);
   if(image&&ink&&softInk){
-   atlas=image;
+   atlas=image;tiles=tileSheet(image);
    softInk.imageSmoothingQuality='high';
    softInk.drawImage(image,0,0,soft.width,soft.height);
    ink.drawImage(image,0,0,1,1)
@@ -854,10 +991,9 @@ function memoriesScene(root, previous){
   if(stage.dataset.phase==='title'&&atlas){
    camera={x:-4,y:2,zoom:.66,focus:0};
    paint();
-   // Commit the atlas to the backing store under the title.
-   if(location.protocol!=='file:')ink.getImageData(0,0,1,1)
+
   }
-  if(stage.dataset.phase!=='title'){paint();return}
+  if(stage.dataset.phase!=='title'){choices.hidden=stage.dataset.phase!=='free'||!atlas;paint();return}
   if(!opening){manual();return}
   if(initialStops?.length)queued=prepareFrame(initialStops[0]);
   timer=setTimeout(()=>{
@@ -876,9 +1012,11 @@ function memoriesScene(root, previous){
   },
   step(){if(origin){closeDetail();return true}return false},
   destroy(){
-   resetStrip();alive=false;queued=null;warmedMedia.clear();
+   cancelAnimationFrame(paintFrame);resetStrip();alive=false;queued=null;releaseMemories();
    clearTimeout(timer);clearTimeout(driftTimer);cancelAnimationFrame(raf);stopVideo();resize.disconnect();
-
+   sheet.width=soft.width=1;
+   if(tiles instanceof HTMLCanvasElement)tiles.width=1;
+   tiles=atlas=advance=null;
    document.removeEventListener('visibilitychange',visibility)
   }
  }

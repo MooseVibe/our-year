@@ -10,7 +10,6 @@ const foley=(()=>{
    openingTrack=new Audio(keepsakes.song);
    openingTrack.preload='auto'
   }
-  for(const kind of ['envelope','spread','leaf'])paperClips[kind].preload='auto'
  }
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  if(location.protocol!=='file:')import('./ui-sounds.js').then(m=>ui=m.playUISound).catch(()=>{});
@@ -18,7 +17,7 @@ const foley=(()=>{
  function flush(){
   if(ctx?.state!=='running'||document.hidden)return;
   const cue=pending;pending=null;
-  if(cue&&performance.now()-cue.at<700)play(cue.kind)
+  if(cue&&cue.page===activePage&&performance.now()-cue.at<160)play(cue.kind)
  }
  function resume(){
   if(!ctx||document.hidden)return;
@@ -32,7 +31,7 @@ const foley=(()=>{
    const AudioEngine=window.AudioContext||window.webkitAudioContext;
    if(!AudioEngine)return;
    try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
-   try{ctx=new AudioEngine()}catch{return}
+   try{ctx=new AudioEngine({latencyHint:'interactive'})}catch{return}
    primed=false;
    ctx.onstatechange=()=>{
     flush();
@@ -109,86 +108,144 @@ const foley=(()=>{
  for(const ev of ['pointerdown','pointerup','touchstart','touchend','keydown','click'])document.addEventListener(ev,unlock,{capture:true,passive:true});
  document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
-   pending=null;
+   pending=null;duckUntil=0;
+   stopNotes();
+   // The race clock pauses too. Keep its long recording in step with it.
+   if(voice?.kind==='calendar'||voice?.kind==='count')voice.clip?.pause();
+   else stopPaper();
    clearTimeout(musicRecovery);musicRecovery=undefined;
    track?.pause();ctx?.suspend().catch(()=>{})
   }
-  else startAudio()
+  else {
+   startAudio();preparePaper(activePage);
+   const current=voice;
+   if(current?.clip)current.clip.play().catch(()=>{if(voice===current)stopPaper()});
+   mix()
+  }
  });
  window.addEventListener('pageshow',resume);
  window.addEventListener('focus',resume);
  // Edited CC0 recordings from Freesound: Anthousai/398896, sechavez3499/586519,
  // OwlStorm/151231, Breviceps/447932 and shane.amerio/460906.
- const paperClips={};
- let sheetSound=null,sceneAudible=false,paperTimer;
+ // Prepare only nearby cues. The opening can decode before a trusted tap
+ // without starting a live output device or delaying the start button.
+ const cues={
+  1:['envelope','spread','leaf'],2:['leaf2','leaf3','crush','card','count','pop'],
+  3:['card','count','pop','leaf','spread','calendar'],4:['calendar','pop','spread','box'],
+  5:['box','leaf','leaf2','leaf3','tear','spread'],8:['spread','card','card2','card3','plane'],
+  9:['plane'],19:['fold','slide'],12:['fold','slide','card','card2','card3'],
+  11:['card','card2','card3','slide'],14:['slide','slide2','slide3','tear','plaster'],
+  15:['tear','plaster','spread'],18:['spread','slide','slide2','slide3','leaf','leaf2','leaf3','card','card2','card3']
+ };
+ const buffers=new Map(),loading=new Set();
+ const variants={slide:0,leaf:0,card:0};
+ let decoder,voice,sceneAudible=false,paperTimer;
+ function preparePaper(page){
+  if(document.hidden||reduced.matches||navigator.connection?.saveData||location.protocol==='file:')return;
+  if(!cues[page])return;
+  if(!ctx&&!decoder){
+   try{decoder=new OfflineAudioContext(1,1,44100)}catch{return}
+  }
+  for(const name of cues[page]){
+   if(buffers.has(name)||loading.has(name))continue;
+   loading.add(name);
+   const engine=ctx||decoder;
+   fetch('sound/'+name+'.mp3',{priority:'low'}).then(async response=>{
+    if(response.ok)buffers.set(name,await engine.decodeAudioData(await response.arrayBuffer()))
+   }).catch(()=>{/* A media element can still play the local recording. */})
+     .finally(()=>loading.delete(name))
+  }
+ }
  function sceneSound(audible){
   if(sceneAudible===audible)return;
   sceneAudible=audible;
   mix()
  }
- function stopPaper(){
-  clearTimeout(paperTimer);
-  if(!sheetSound)return;
-  sheetSound.pause();
-  sheetSound=null;
-  mix()
- }
- // Rotate different takes without retiming the animation or the counters.
- const variants={slide:0,leaf:0,card:0};
- for(const name of ['card2','card3','slide2','slide3','leaf2','leaf3','fold','leaf','plane','crush','tear','envelope','spread','slide','card','box','count','calendar','pop','plaster']){
-  const clip=new Audio('sound/'+name+'.mp3');
-  clip.preload='none';
-  paperClips[name]=clip;
-  clip.onplaying=()=>{if(sheetSound===clip)mix()};
-  clip.onended=clip.onerror=()=>{
-   if(sheetSound!==clip)return;
-   sheetSound=null;
-   mix()
+ function hold(param,t){
+  if(param.cancelAndHoldAtTime)param.cancelAndHoldAtTime(t);
+  else{
+   const value=param.value;
+   param.cancelScheduledValues(t);param.setValueAtTime(value,t)
   }
  }
- function paperAfter(name,ms){
-  clearTimeout(paperTimer);
-  if(!document.hidden&&!reduced.matches)paperTimer=setTimeout(()=>paper(name),ms)
+ function fadeOut({source,gain}){
+  const t=source.context.currentTime;
+  if(document.hidden){source.stop(t);return}
+  hold(gain.gain,t);
+  gain.gain.linearRampToValueAtTime(0,t+.012);
+  source.stop(t+.013)
  }
- function paper(name){
+ function stopPaper(){
+  clearTimeout(paperTimer);
+  const old=voice;
+  if(!old)return;
+  voice=null;
+  if(old.source)fadeOut(old);
+  else{
+   old.clip.onplaying=old.clip.onended=old.clip.onerror=null;
+   old.clip.pause()
+  }
+  mix()
+ }
+ function paperAfter(name,ms){
+  if(document.hidden||reduced.matches)return;
+  clearTimeout(paperTimer);
+  if(buffers.has(name)&&ctx?.state==='running'&&!voice){
+   paper(name,ms/1000)
+  }else paperTimer=setTimeout(()=>paper(name),ms)
+ }
+ function paper(name,delay=0){
   if(document.hidden||reduced.matches)return;
   stopPaper();
+  const current=voice={kind:name,audible:false};
   if(Object.hasOwn(variants,name)){
    const take=variants[name];
    variants[name]=(take+1)%3;
-   paperClips[name+(variants[name]?variants[name]+1:'')].preload='auto';
    if(take)name+=take+1
   }
-  const clip=paperClips[name];
-  sheetSound=clip;
-  clip.currentTime=0;
-  clip.play().catch(error=>{
-   if(error.name!=='AbortError'&&sheetSound===clip)stopPaper()
-  })
- }
- reduced.addEventListener('change',()=>{if(reduced.matches)stopPaper()});
- document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){
-   clearTimeout(paperTimer);
-   sheetSound?.pause()
-  }else if(sheetSound){
-   const clip=sheetSound;
-   clip.play().catch(()=>{if(sheetSound===clip)stopPaper()})
+  function started(){
+   if(voice!==current)return;
+   current.audible=true;mix()
   }
+  function ended(){
+   if(voice!==current)return;
+   voice=null;mix()
+  }
+  if(buffers.has(name)&&ctx?.state==='running'){
+   const source=current.source=ctx.createBufferSource();
+   const gain=current.gain=ctx.createGain();
+   source.buffer=buffers.get(name);
+   source.connect(gain).connect(ctx.destination);
+   source.onended=()=>{source.disconnect();gain.disconnect();ended()};
+   source.start(ctx.currentTime+delay);
+   if(delay)paperTimer=setTimeout(started,delay*1000);
+   else started();
+   return
+  }
+  const clip=current.clip=new Audio('sound/'+name+'.mp3');
+  clip.onplaying=started;
+  clip.onended=clip.onerror=ended;
+  clip.play().catch(ended)
+ }
+ function stopFlight(){
+  if(pending?.kind==='heartFlight')pending=null;
+  if(activePage!==4||!flightNotes.size)return;
+  for(const entry of flightNotes)fadeOut(entry);
+  flightNotes.clear();duckUntil=0;mix()
+ }
+ reduced.addEventListener('change',()=>{
+  if(reduced.matches){stopPaper();stopFlight()}
+  else preparePaper(activePage)
  });
  function mix(duration=0){
   if(!bed)return;
   const t=ctx.currentTime,g=bed.gain;
   const base=activePage===17 ? .15 : activePage===15 ? musicLevel.quiet : musicLevel.normal;
-  if(g.cancelAndHoldAtTime)g.cancelAndHoldAtTime(t);
-  else{
-   const value=g.value;
-   g.cancelScheduledValues(t);g.setValueAtTime(value,t)
-  }
+  hold(g,t);
   if(duration)duckUntil=Math.max(duckUntil,t+duration);
   const underVideo=Boolean(foregroundVideo);
   const cutoff=musicFilter.frequency;
-  cutoff.cancelScheduledValues(t);
+  hold(cutoff,t);
   // Hold the bed down from the dedication through the very last frame.
   if(activePage===16){
    cutoff.setTargetAtTime(1700,t,.24);
@@ -200,9 +257,8 @@ const foley=(()=>{
    g.setTargetAtTime(musicLevel.underVideo,t,.085);
    return
   };
-  if(sceneAudible||sheetSound&&!sheetSound.paused&&sheetSound.readyState>=2){
-   const counting=sheetSound===paperClips.count||sheetSound===paperClips.calendar;
-   const short=counting||[paperClips.card,paperClips.card2,paperClips.card3,paperClips.pop].includes(sheetSound);
+  if(sceneAudible||voice?.audible){
+   const short=['count','calendar','card','pop'].includes(voice?.kind);
    const paperLevel=short ? .161 : .133;
    g.setTargetAtTime(sceneAudible ? (activePage===19?musicLevel.walk:musicLevel.kitchen) : Math.min(base,paperLevel),t,sceneAudible ? .21 : .072);
    return
@@ -245,7 +301,7 @@ const foley=(()=>{
     if(!level)return;
     value*=trim;
     const t=ctx.currentTime,g=level.gain;
-    g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);
+    hold(g,t);
     if(seconds)g.linearRampToValueAtTime(value,t+seconds);
     else g.setValueAtTime(value,t)
    },
@@ -255,7 +311,7 @@ const foley=(()=>{
   }
  }
  function followVideo(video){
-  let playing=false;
+  let playing=false,stallTimer;
   function update(){
    const audible=playing&&!video.paused&&!video.ended&&!video.muted&&video.volume>0;
    if(audible){
@@ -268,13 +324,18 @@ const foley=(()=>{
    mix()
    if(audible)restoreAfterVideo()
   }
-  function started(){playing=true;update()}
+  function started(){clearTimeout(stallTimer);playing=true;update()}
+  function waiting(){
+   // Brief rebuffering must not pump the music between two video frames.
+   clearTimeout(stallTimer);stallTimer=setTimeout(stopped,240)
+  }
   function stopped(){
+   clearTimeout(stallTimer);
    const wasPlaying=playing||foregroundVideo===video;
    playing=false;update();
    if(wasPlaying)restoreAfterVideo()
   }
-  const listeners={playing:started,waiting:stopped,pause:stopped,ended:stopped,error:stopped,emptied:stopped,volumechange:update};
+  const listeners={playing:started,waiting,pause:stopped,ended:stopped,error:stopped,emptied:stopped,volumechange:update};
   for(const [event,listener] of Object.entries(listeners))video.addEventListener(event,listener);
   return ()=>{
    for(const [event,listener] of Object.entries(listeners))video.removeEventListener(event,listener);
@@ -282,9 +343,9 @@ const foley=(()=>{
   }
  }
  function page(n){
+  if(activePage!==n){pending=null;duckUntil=0;stopNotes()}
   activePage=n;
-  if(n===3||n===4)paperClips.pop.preload='auto';
-  if(n===15)paperClips.plaster.preload='auto';
+  preparePaper(n);
   if(!ctx&&keepsakes.song){if(n!==1)startAudio();return}
   if(track?.paused&&!document.hidden)playTrack();
   mix()
@@ -305,6 +366,22 @@ const foley=(()=>{
   }
   switchLabel.click()
  }
+ // Retire both halves of a cue together, including notes not yet started.
+ const notes=new Set(),flightNotes=new Set();
+ function connectNote(source,gain){
+  const note={source,gain};
+  notes.add(note);
+  gain.connect(bus);
+  source.onended=()=>{
+   notes.delete(note);flightNotes.delete(note);
+   source.disconnect();gain.disconnect()
+  }
+  return note
+ }
+ function stopNotes(){
+  for(const note of notes)fadeOut(note);
+  notes.clear();flightNotes.clear()
+ }
  // Filtered noise for air and short, pitched envelopes for living sounds.
  function note(type,start,length,from,to,level,rise=.02){
   const t=ctx.currentTime+start,air=type==='noise';
@@ -316,17 +393,24 @@ const foley=(()=>{
    src.connect(filter).connect(amp);pitch=filter.frequency
   }else{src.type=type;pitch=src.frequency;src.connect(amp)}
   pitch.setValueAtTime(from,t);pitch.exponentialRampToValueAtTime(to,t+length);
+  amp.gain.value=0;
   amp.gain.setValueAtTime(.00001,t);amp.gain.linearRampToValueAtTime(level,t+rise);
   amp.gain.exponentialRampToValueAtTime(.00001,t+length);
-  amp.connect(bus);if(air)src.start(t,Math.random()*.4);else src.start(t);src.stop(t+length)
+  const entry=connectNote(src,amp);if(air)src.start(t,Math.random()*.4);else src.start(t);src.stop(t+length);return entry
  }
  function play(kind){
   if(!ctx||document.hidden)return;
-  if(ctx.state!=='running'){pending={kind,at:performance.now()};resume();return}
+  if(ctx.state!=='running'){pending={kind,page:activePage,at:performance.now()};resume();return}
   if(kind==='start'){
    paper('card')
   }else if(kind==='win'){
    paper('pop')
+  }else if(kind==='heartFlight'){
+   // The camera crosses the middle sheets about 820 ms after takeoff.
+   mix(1.02);
+   flightNotes.add(note('noise',.08,1.22,170,920,.135,.69));
+   flightNotes.add(note('noise',.48,.87,1480,220,.105,.36));
+   flightNotes.add(note('noise',.65,.67,410,85,.17,.22))
   }else if(kind==='wind'){
    mix(.62);note('noise',0,1.05,240,1350,.105,.36);note('noise',.21,.78,980,180,.065,.2)
   }else if(kind==='meow'){
@@ -336,11 +420,17 @@ const foley=(()=>{
     for(const [d,f,v] of [[0,410,0],[.09,580,.7],[.19,710,1],[.28,665,.85],[.55,448,.6],[.74,375,0]]){
      s.frequency.linearRampToValueAtTime(f*harmonic,t+d);a.gain.linearRampToValueAtTime(v*volume,t+d)
     }
-    s.connect(a).connect(bus);s.start();s.stop(t+.76)
+    s.connect(a);connectNote(s,a);s.start();s.stop(t+.76)
    }
   }else if(kind==='beat'){
-   mix(.42);note('sine',0,.29,144,53,.19);note('sine',.17,.26,126,60,.13);note('triangle',0,.17,285,156,.057);note('triangle',.17,.16,270,140,.047)
+   // Two soft impacts, with a quiet upper partial for small phone speakers.
+   mix(.43);
+   for(const [at,pitch,level] of [[0,118,.18],[.2,133,.112]]){
+    note('sine',at,.34,pitch,56,level,.026);
+    note('sine',at,.23,pitch*2,112,level*.48,.019);
+    note('noise',at,.14,245,96,level*.17,.018)
+   }
   }
  }
- return {get audioContext(){return ctx},get audioRunning(){return ctx?.state==="running"},memorySound,page,play,paper,warmOpening,paperAfter,stopPaper,sceneSound,buzz,followVideo,restoreAfterVideo,launchLetter,get ui(){return ui}}
+ return {get audioContext(){return ctx},get audioRunning(){return ctx?.state==="running"},memorySound,page,play,paper,warmOpening,paperAfter,stopPaper,stopFlight,sceneSound,buzz,followVideo,restoreAfterVideo,launchLetter,get ui(){return ui}}
 })();

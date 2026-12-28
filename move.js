@@ -266,7 +266,8 @@ function cutCatPrint(root){
   sheet.append(copy,count.cloneNode(true));layer.append(sheet);
   return sheet
  }
- const halves=[print(),print()],topSheet=print();
+ const halves=[print(),print()],topSheet=document.createElement('section');
+ topSheet.className='cutSheet';topSheet.append(source,count);layer.append(topSheet);
  const snips=document.createElement('div');
  snips.className='snips';
  snips.innerHTML=`<svg viewBox="-60 -90 120 180" stroke="#30183f" stroke-width="3.6" stroke-linejoin="round">
@@ -330,17 +331,18 @@ function cutCatPrint(root){
     const v=tip+(H-tip)*j/samples;
     points.push([cutX(v),v])
    }
+   const seam=points.map(([a,b])=>a.toFixed(2)+'px '+b.toFixed(2)+'px').join(',');
+   const edge=new Path2D();
+   for(const [a,b] of points)edge.lineTo(a,b);
    halves.forEach((part,i)=>{
     const sign=i?1:-1,outer=i?W:0;
     const drift=sign*glide*W*.67,fall=glide*H*(i?.12:.18);
     const shear=sign*(spread+glide*.11);
     const offset=drift-shear*tip;
-    part.style.clipPath='polygon('+outer+'px '+tip+'px,'+points.map(([a,b])=>a.toFixed(2)+'px '+b.toFixed(2)+'px').join(',')+','+outer+'px '+H+'px)';
+    part.style.clipPath='polygon('+outer+'px '+tip+'px,'+seam+','+outer+'px '+H+'px)';
     part.style.transform=`matrix(1,0,${shear},1,${offset},${fall})`;
     // Thin exposed paper fibres and a soft cast shadow only on the cut portion.
-    const edge=new Path2D();
-    for(const [a,b] of points)edge.lineTo(a+shear*b+offset,b+fall);
-    g.save();g.shadowBlur=9*d;g.shadowColor='#150722b0';g.shadowOffsetX=-sign*3*d;
+    g.save();g.transform(1,0,shear,1,offset,fall);g.shadowBlur=9*d;g.shadowColor='#150722b0';g.shadowOffsetX=-sign*3*d;
     g.strokeStyle='#fff1c7';g.lineWidth=1.65;g.stroke(edge);
     g.shadowColor='transparent';g.translate(sign*2.5,0);
     g.strokeStyle='#ffdcc241';g.lineWidth=3.5;g.stroke(edge);g.restore()

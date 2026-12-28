@@ -5,6 +5,19 @@ function arrivalHall(host,poster){
  const cue=host.querySelector('.heartTap'),zoom=host.querySelector('.posterZoom'),tau=Math.PI*2;
  const smooth=t=>t*t*(3-2*t);
  let frame,started,stopped=false,close=false,lowered=false;
+ let focus=0,velocity=0,lastZoom=0;
+ // Exact critically damped motion. Reversing a tap keeps the camera velocity.
+ function focusPoster(now){
+  const target=Number(close);
+  if(rm.matches){focus=target;velocity=0;return}
+  const dt=Math.max(0,now-lastZoom)/1000;
+  lastZoom=now;
+  const rate=20,offset=focus-target,v=velocity+rate*offset;
+  const decay=Math.exp(-rate*dt);
+  focus=target+(offset+v*dt)*decay;
+  velocity=(velocity-rate*v*dt)*decay;
+  if(Math.abs(focus-target)<.0008&&Math.abs(velocity)<.02){focus=target;velocity=0}
+ }
  function bouquet(){
   path('M-10 28L-37 -18L35 -23L9 31Z','#faca80',ink,2);
   for(const [x,y,a] of [[-28,-24,-.6],[20,-28,.6],[-5,-34,.2],[32,-10,1.1],[-28,-4,-1]]){
@@ -55,12 +68,16 @@ function arrivalHall(host,poster){
   c.setTransform(s,0,0,s,W/2-200*s,H/2-281*s);
   c.lineJoin=c.lineCap='round';
   const phase=(a,b)=>smooth(clamp((time-a)/(b-a)));
-  const reveal=close?0:phase(1.28,2.66),walk=phase(2.2,4.34),lift=phase(3.95,4.84);
+  const reveal=phase(1.28,2.66),walk=phase(2.2,4.34),lift=phase(3.95,4.84);
   const settle=phase(4.7,5.65),sway=settle*sin(time*2.4);
   const u=walk*3*tau,bob=5*Math.abs(sin(u)),sx=490-202*walk-12*settle;
   const tilt=-.072+.014*sin(time*3)-.074*settle;
-  const scale=1+(Math.min(W*.87/144,H*.68/108)/s-1)*(1-reveal);
-  c.translate(200,281);c.scale(scale,scale);c.translate(-94-106*reveal,-333+52*reveal);
+  // Interpolate the poster centre in screen space, independent of zoom.
+  const extent=Math.min(W*.87/144,H*.68/108)/s;
+  const scale=1+(extent-1)*(1-reveal*(1-focus));
+  const posterY=333+47*reveal*phase(2.5,3.5);
+  c.translate(200-106*reveal*(1-focus),281+(posterY-333+52*reveal)*(1-focus));
+  c.scale(scale,scale);c.translate(-94,-posterY);
   terminal(time);
   function person(g,x,y,k){
    const skin=g?'#ffca97':'#ed995e',coat=g?'#ed4963':'#467dde';
@@ -107,14 +124,14 @@ function arrivalHall(host,poster){
    })
   }
   person(true,sx,434,.94);person(false,128,441,1);
-  local(94,333+47*reveal*phase(2.5,3.5),tilt,1,1,()=>{
+  local(94,posterY,tilt,1,1,()=>{
    c.fillStyle='#1d123e55';c.fillRect(-69,-49,144,108);
    c.fillStyle='white';c.fillRect(-73,-55,146,110);
    c.drawImage(poster,-72,-54,144,108);
    oval(-72,7,7,10,'#ed995e',ink,2)
   });
-  if(lift>0&&!close)for(let n=0;n<3;n+=2){
-   const size=phase(4.5+.18*n,4.94+.18*n)*.64;
+  if(lift>0&&focus<1)for(let n=0;n<3;n+=2){
+   const size=phase(4.5+.18*n,4.94+.18*n)*.64*(1-focus);
    if(size)local(208+(n-1)*77,194+sin(time*3+n)*4,n*.4-.4,size,size,()=>path('M0 12C-28 -6 -8 -19 0 -7C10 -21 27 -6 0 12','#ff5063',cream,2))
   }
  }
@@ -127,10 +144,11 @@ function arrivalHall(host,poster){
    lowered=true;
    if(t<3.5&&!close)foley.paper('slide')
   }
-  cue.hidden=close||t<5.25;
+  focusPoster(now);
+  cue.hidden=close||focus>.02||t<5.25;
   draw(t);
   zoom.hidden=t<3&&!close;
-  if(!rm.matches&&!close)frame=requestAnimationFrame(paint)
+  if(!rm.matches&&(!close||focus!==1))frame=requestAnimationFrame(paint)
  }
  function resize(){
   const d=Math.min(2,devicePixelRatio);
@@ -139,10 +157,9 @@ function arrivalHall(host,poster){
  }
  zoom.onclick=()=>{
   foley.paper('card');
-  close=!close;
+  lastZoom=performance.now();close=!close;
   zoom.setAttribute('aria-expanded',String(close));
   zoom.setAttribute('aria-label',close?'Вернуться к встрече':'Рассмотреть плакат');
-  if(!close)started=performance.now()-6000;
   paint(performance.now())
  };
  poster.onload=resize;

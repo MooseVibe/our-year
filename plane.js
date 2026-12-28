@@ -61,9 +61,10 @@ function launchPark(el){
  }
  // Hermite interpolation keeps the nose moving continuously through the bank.
  // Time, centre, scale, heading and roll.
+ const takeoff=.44; // Wings are folded. The first bank starts the taxi too.
  const path=[
   [0,0,0,1,turn,0],[.1,0,0,.89,turn*.93,0],
-  [.31,-.025,.035,size*1.22,6,0],[.44,-.085,.09,size,12,0],
+  [.31,-.025,.035,size*1.22,6,0],[takeoff,-.085,.09,size,12,0],
   [.55,-.19,.14,size*.93,-12,-12],[.68,.12,-.075,size*.76,-23,13],
   [.77,.31,-.13,size*.49,-4,57],[.84,.42,-.195,size*.31,-48,27],
   [.94,.48,-.395,size*.115,-64,-16],[1,.53,-.55,.005,-65,0]
@@ -80,5 +81,6 @@ function launchPark(el){
  }
  keys.push({...keys.at(-1),offset:1});
  const glide=el.animate(keys,opts);
- glide.onfinish=glide.oncancel=()=>el.remove()
+ glide.onfinish=glide.oncancel=()=>el.remove();
+ return {glide,takeoff}
 }

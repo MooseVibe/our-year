@@ -326,3 +326,17 @@ main:has(#days.swing){perspective-origin:left center;perspective:165vw}
 .cutSheet .catCount{position:absolute}
 .snips{position:absolute;z-index:2;left:0;top:0;width:clamp(64px,min(24vw,15svh),128px);translate:-50% -50%;filter:drop-shadow(1px 6px 3px #1c083979);will-change:transform}
 .snips svg{display:block;width:100%;overflow:visible}
+
+/* Keep the actual tap areas fixed as the icons yield and return. */
+@media(prefers-reduced-motion:no-preference){
+ footer button svg,.openLetter .letterTap,.post .unfold svg,.speech .rank,.beginStory{
+  transition:scale .26s cubic-bezier(.18,.88,.26,1.24)
+ }
+ footer button:active svg,.openLetter:active .letterTap,.post .unfold:active svg,.speech:active .rank{
+  scale:.86;transition-duration:65ms;transition-timing-function:ease-out
+ }
+ .beginStory:active{scale:.97;transition-duration:65ms}
+ nav button:before{transition:opacity .16s,scale .2s ease-out}
+ nav button:active:before{scale:.87 1.24;opacity:1;transition-duration:55ms}
+ .speech i{transition:rotate .32s cubic-bezier(.18,.84,.26,1.15)}
+}
