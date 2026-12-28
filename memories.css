@@ -1,35 +1,25 @@
 .memoryStage{
  inset:0;isolation:isolate;overflow:hidden;color:#fff7e9;
- background:radial-gradient(ellipse at 98% 0%,#ff80bb 0%,transparent 57%),
-  radial-gradient(ellipse at 0% 100%,#902ecc 0%,transparent 61%),
-  linear-gradient(155deg,#8365ff,#4421ac 88%);
+ --gallery-charcoal:#202020;
+ background:radial-gradient(ellipse at 45% 28%,#303030 0%,var(--gallery-charcoal) 55%,#191919 100%);
 }
 .memoryStage::before{
  content:"";position:absolute;inset:0;pointer-events:none;
  background:var(--folds) center / 440px 440px;
- mix-blend-mode:overlay;opacity:.38;
+ mix-blend-mode:soft-light;opacity:.18;
 }
 .flightSheet{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 main:has(.memoryStage) .grain{display:none}
 .memoryGlobe{position:absolute;inset:0;isolation:isolate;touch-action:none;cursor:grab}
 .memoryGlobe:active{cursor:grabbing}
-.memoryClose{
- display:none;position:absolute;top:max(54px,calc(env(safe-area-inset-top) + 45px));right:12px;
- z-index:2;width:44px;height:44px;border-radius:50%;background:#111324bb;
-}
-.memoryStage[data-phase=detail] .memoryClose{display:grid;place-items:center}
-.memoryClose::before,.memoryClose::after{
- content:"";grid-area:1/1;width:16px;height:2px;border-radius:1px;background:white;transform:rotate(45deg);
-}
-.memoryClose::after{transform:rotate(-45deg)}
 main:has(.memoryStage) footer{pointer-events:none}
 main:has(.memoryStage) footer button{pointer-events:auto}
 [data-phase=title] .memoryGlobe{opacity:0}
-[data-phase=unfold] .memoryGlobe{animation:memoryGlobeIn 1.1s .48s ease-out both}
+[data-phase=unfold] .memoryGlobe{animation:memoryGlobeIn .48s .22s ease-out both}
 .memoryFrame{
  position:absolute;left:0;top:0;display:block;overflow:hidden;transform-origin:0 0;
  width:var(--card-size);height:var(--card-size);border-radius:calc(6% * (1 - var(--focus)));
- background:#261824;touch-action:none;
+ background:var(--gallery-charcoal);touch-action:none;
 }
 .hasGrid .memoryFrame:not(.focused){
  background-image:url("memories/grid.webp");background-size:1000% 600%;background-repeat:no-repeat;
@@ -45,7 +35,7 @@ main:has(.memoryStage) footer button{pointer-events:auto}
  .memoryFrame video{transition:opacity .12s linear}
 }
 .memoryStage:is([data-phase=tour],[data-phase=unfold]) .memoryFrame{
- pointer-events:none;background-color:rgb(38 24 36 / clamp(0,calc(var(--focus) * 2 - .35),1))
+ pointer-events:none;background-color:rgb(32 32 32 / clamp(0,calc(var(--focus) * 2 - .35),1))
 }
 .memoryFrame.focused img{object-fit:fill}
 [data-phase=detail] .memoryFrame video{pointer-events:auto}
@@ -60,7 +50,7 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 }
 #page .memoryHeader h2{
  font-size:clamp(28px,min(8cqw,6.8cqh),78px);line-height:1.14;
- color:#fff1ce;text-shadow:.035em .055em #44217e;
+ color:#fff1ce;text-shadow:.035em .055em #121212;
 }
 .memoryHeader span{display:block;transform-origin:50% 95%;animation:memoryTitleIn .68s cubic-bezier(.18,.68,.25,1) both}
 .memoryHeader span+span{animation-delay:.16s}
@@ -99,18 +89,18 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 .memoryFrame.expanded{width:var(--full-size);height:var(--full-size)}
 .memoryFrame.expanded .memoryPlay{font-size:calc(var(--full-size)*.09)}
 .memoryGlobe,.memoryFrame,.memoryFrame img,.memoryFrame canvas,.memoryFrame video{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}
-.memoryNeighbor{position:absolute;inset:0;pointer-events:none;background:#261824;overflow:hidden}
+.memoryNeighbor{position:absolute;inset:0;pointer-events:none;background:var(--gallery-charcoal);overflow:hidden}
 .memoryNeighbor img{display:block;width:100%;height:100%;object-fit:contain}
 
 /* Clip the oversized square to its own viewport before sliding it sideways. */
 .memoryGlobe{overflow:hidden}
 .memorySurface{position:absolute;inset:0;overflow:hidden}
 .memoryFrame:not(.expanded){
- box-shadow:0 2px 0 #38205a9c,1px 5px 8px #18093766;
+ box-shadow:0 2px 0 #1515159c,1px 5px 8px #0e0e0e66;
 }
 .memoryFrame:not(.expanded)::after{
  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
- box-shadow:inset 0 1px 1px #fff9, inset 0 -1px 1px #17062659;
+ box-shadow:inset 0 1px 1px #fff9, inset 0 -1px 1px #13131359;
 }
 .memoryNeighbor{display:grid;place-items:center}
 .memoryNeighbor img{position:absolute;inset:0}
@@ -118,7 +108,7 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 
 .memoryAudio{
  position:absolute;bottom:max(68px,calc(env(safe-area-inset-bottom) + 58px));left:50%;translate:-50% 0;
- z-index:2;padding:12px 18px;white-space:nowrap;border-radius:28px;background:#41213eed;color:#fffaf0;
+ z-index:2;padding:12px 18px;white-space:nowrap;border-radius:28px;background:#303030ed;color:#fffaf0;
  font-size:12px;
 }
 .tourMeter{
@@ -140,7 +130,7 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 .memoryChoices button{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)}
 .memoryChoices button:focus-visible{
  width:auto;height:auto;clip-path:none;translate:-50% 0;padding:12px;
- background:#231550;color:white;border-radius:12px
+ background:#292929;color:white;border-radius:12px
 }
 @media(prefers-reduced-motion:no-preference){
  .memoryFrame.chosen::after{
@@ -151,3 +141,40 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 }
 @keyframes memorySelect{from{opacity:.9}to{opacity:0}}
 .memoryReel{position:absolute;inset:50% auto auto 50%;width:2px;height:2px;opacity:.001;pointer-events:none}
+.memoryPointer{
+ position:absolute;z-index:4;top:50%;left:50%;margin:-3px 0 0 -3px;
+ width:clamp(29px,8cqw,39px);pointer-events:none;opacity:0;
+}
+.memoryPointer svg{display:block;width:100%;transform-origin:3px 3px;filter:drop-shadow(1px 3px 3px #0008)}
+.memoryPointer::before{
+ content:"";position:absolute;left:3px;top:3px;translate:-50% -50%;width:48px;height:48px;
+ border:3px solid #ffdf72;border-radius:50%;opacity:0;
+}
+.memoryPointer.clicking svg{animation:cursorPress .21s ease-out}
+.memoryPointer.clicking::before{animation:cursorRing .24s ease-out}
+@keyframes cursorPress{40%{scale:.72}75%{scale:1.09}}
+@keyframes cursorRing{from{opacity:1;scale:.16}to{opacity:0;scale:1.23}}
+.memoryDate{
+ position:absolute;z-index:2;pointer-events:none;top:max(var(--photo-top),calc(env(safe-area-inset-top) + 52px));
+ width:min(37%,165px);transform:rotate(-4deg);transform-origin:left center;
+}
+.memoryDate svg{
+ display:block;width:100%;fill:none;stroke:#fff9e8;stroke-width:2.55;stroke-linecap:round;stroke-linejoin:round;
+ filter:drop-shadow(0 1px 1px #000b) drop-shadow(0 1px 4px #0007)
+}
+@media(prefers-reduced-motion:no-preference){
+ .memoryDate path{stroke-dasharray:1 1;animation:writeDate linear both}
+}
+@keyframes writeDate{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.memoryHint{position:absolute;inset:0;pointer-events:none;z-index:3;opacity:0}
+.memoryFinger{
+ position:absolute;left:50%;top:50%;width:54px;margin:-8px 0 0 -22px;
+ transform-origin:22px 8px;filter:drop-shadow(0 3px 5px #0008)
+}
+.memoryFinger svg{display:block;transform:rotate(-18deg);transform-origin:22px 8px}
+.memoryFinger::before{
+ content:"";position:absolute;left:22px;top:8px;translate:-50% -50%;
+ width:35px;height:35px;border-radius:50%;background:#ffdf7255;border:2px solid #ffdf72
+}
+.memoryHint.choose .memoryFinger::before{opacity:0}
+.memoryFinger.tap::before{animation:cursorRing .54s ease-out}

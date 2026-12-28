@@ -1,4 +1,104 @@
 let memoryGrid,memoryGridHD;
+// Map a square to four projected corners, using homogeneous coordinates.
+function galleryQuad(ax,ay,bx,by,cx,cy,dx,dy){
+ const ex=bx-dx,ey=by-dy,fx=cx-dx,fy=cy-dy;
+ const ux=ax-bx-cx+dx,uy=ay-by-cy+dy;
+ const det=ex*fy-fx*ey;
+ const g=Math.abs(det)<.001?0:(ux*fy-fx*uy)/det;
+ const h=Math.abs(det)<.001?0:(ex*uy-ux*ey)/det;
+ return [ax,ay,bx,by,cx,cy,dx,dy,g,h]
+}
+
+function createGalleryProjection(canvas){
+ const gl=canvas.getContext('webgl',{antialias:false,depth:false,stencil:false});
+ if(!gl)return null;
+ const program=gl.createProgram();
+ function attach(type,source){
+  const shader=gl.createShader(type);
+  gl.shaderSource(shader,source);gl.compileShader(shader);
+  gl.attachShader(program,shader);gl.deleteShader(shader)
+ }
+ attach(gl.VERTEX_SHADER,`
+  attribute vec3 point;
+  attribute vec3 image;
+  uniform vec2 viewport;
+  varying vec2 uv;
+  varying float opacity;
+  void main(){
+   gl_Position=vec4((point.xy/viewport*2.0-1.0)*vec2(1.0,-1.0)*point.z,0.0,point.z);
+   uv=image.xy;
+   opacity=image.z;
+  }`);
+ attach(gl.FRAGMENT_SHADER,`
+  precision mediump float;
+  uniform sampler2D atlas;
+  varying vec2 uv;
+  varying float opacity;
+  void main(){
+   vec4 pixel=texture2D(atlas,uv);
+   gl_FragColor=vec4(pixel.rgb,pixel.a*opacity);
+  }`);
+ gl.linkProgram(program);
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS)){gl.deleteProgram(program);return null}
+ gl.useProgram(program);
+ const viewport=gl.getUniformLocation(program,'viewport');
+ const buffer=gl.createBuffer();
+ gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+ for(const [name,offset] of [['point',0],['image',12]]){
+  const index=gl.getAttribLocation(program,name);
+  gl.enableVertexAttribArray(index);gl.vertexAttribPointer(index,3,gl.FLOAT,false,24,offset)
+ }
+ gl.enable(gl.BLEND);
+ gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+ const maxTextureSize=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+ // Four quads give each card a centre and edge vertices that can bend.
+ const triangles=[0,1,3,3,1,4,1,2,4,4,2,5,3,4,6,6,4,7,4,5,7,7,5,8];
+ const floatsPerCard=triangles.length*6;
+ const batches=Array.from({length:2},()=>({texture:gl.createTexture(),data:new Float32Array(floatsPerCard*128),count:0}));
+ function draw(batch,image,version){
+  if(!batch.count)return;
+  gl.bindTexture(gl.TEXTURE_2D,batch.texture);
+  if(batch.image!==image||batch.version!==version){
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   batch.image=image;batch.version=version
+  }
+  gl.bufferData(gl.ARRAY_BUFFER,batch.data.subarray(0,batch.count),gl.DYNAMIC_DRAW);
+  gl.drawArrays(gl.TRIANGLES,0,batch.count/6)
+ }
+ return {
+  ready:image=>!gl.isContextLost()&&image&&image.width<=maxTextureSize&&image.height<=maxTextureSize,
+  begin(){for(const batch of batches)batch.count=0},
+  add(mesh,isLive,left,top,right,bottom,opacity){
+   const batch=batches[isLive?1:0];
+   if(batch.count+floatsPerCard>batch.data.length){
+    const data=new Float32Array(batch.data.length*2);
+    data.set(batch.data);batch.data=data
+   }
+   for(const vertex of triangles){
+    const x=(vertex%3)/2,y=Math.floor(vertex/3)/2;
+    const at=batch.count;
+    batch.data[at]=mesh[vertex*2];batch.data[at+1]=mesh[vertex*2+1];
+    batch.data[at+2]=1;
+    batch.data[at+3]=left+(right-left)*x;batch.data[at+4]=top+(bottom-top)*y;
+    batch.data[at+5]=opacity;
+    batch.count+=6
+   }
+  },
+  paint(w,h,grid,live,version){
+   gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(viewport,w,h);
+   gl.clear(gl.COLOR_BUFFER_BIT);
+   draw(batches[0],grid,0);draw(batches[1],live,version)
+  },
+  destroy(){
+   for(const batch of batches)gl.deleteTexture(batch.texture);
+   gl.deleteBuffer(buffer);gl.deleteProgram(program)
+  }
+ }
+}
 function prepareSharpGrid(){
  if(lightConnection())return Promise.resolve(null);
  if(!memoryGridHD){
@@ -23,15 +123,12 @@ function prepareMemoryGrid(priority="auto"){
 }
 
 function chooseMemoryStops(){
- const frames=memoryFrames;
- const couples=['36','37','38','40'].map(id=>frames.findIndex(frame=>frame.id===id));
- const clips=frames.flatMap((frame,i)=>frame.video?[i]:[]);
- function sample(list,count){
-  const pool=[...list];
-  return Array.from({length:count},()=>pool.splice(Math.floor(Math.random()*pool.length),1)[0])
- }
- const photos=sample(couples,3),videos=sample(clips,2);
- return [photos[0],videos[0],photos[1],videos[1],photos[2]]
+ // Alternate stills and clips, travelling forward through the year.
+ const chapters=[['01','09','11'],['12','14'],['22','25','33','40'],['43','54','55'],['57','59','60']];
+ return chapters.map(ids=>{
+  const id=ids[Math.floor(Math.random()*ids.length)];
+  return memoryFrames.findIndex(frame=>frame.id===id)
+ })
 }
 
 let firstMemoryTour=null;
@@ -199,11 +296,23 @@ function memoriesScene(root, previous){
  const sheet=document.createElement('canvas');
  sheet.className='flightSheet';sheet.hidden=true;
  const ink=sheet.getContext('2d',{alpha:true});
+ const depthSheet=document.createElement('canvas');
+ depthSheet.className='flightSheet';depthSheet.hidden=true;
+ const projection=createGalleryProjection(depthSheet);
+ depthSheet.addEventListener('webglcontextlost',requestPaint);
  root.innerHTML=`<div class="memoryStage" data-phase="${opening?'title':'free'}">
   <div class="memoryGlobe" role="region" aria-label="Фотографии на глобусе" tabindex="0"></div>
+  <div class="memoryPointer" aria-hidden="true">
+   <svg viewBox="0 0 34 40"><path d="M3 3L30 21L19 22L26 34L19 38L12 25L5 33Z" fill="#fffdf3" stroke="#191919" stroke-width="2.5" stroke-linejoin="round"/></svg>
+  </div>
+  <div class="memoryHint" hidden>
+   <div class="memoryFinger" aria-hidden="true">
+    <svg viewBox="0 0 56 64"><path d="M17 33V8a5 5 0 0 1 10 0v15a5 5 0 0 1 9 2v2a5 5 0 0 1 9 2v3a5 5 0 0 1 9 3v9c0 8-5 12-6 17H23C20 54 9 45 3 35c-3-6 4-10 9-5l5 5Z" fill="#fff9e9" stroke="#201e19" stroke-width="2.5" stroke-linejoin="round"/></svg>
+   </div>
+  </div>
+  <time class="memoryDate" hidden></time>
   <div class="tourMeter" aria-hidden="true"></div>
   <button type="button" class="memoryAudio" hidden>Включить звук</button>
-  <button type="button" class="memoryClose" aria-label="Закрыть кадр"></button>
   <header class="memoryHeader"><h2><span>И ещё было</span><span>много-много всего</span></h2></header>
  </div>`;
  const stage=root.firstElementChild,select=query=>stage.querySelector(query);
@@ -212,7 +321,7 @@ function memoriesScene(root, previous){
  // Keep the touch surface stationary when the image slides away.
  const surface=document.createElement('div');
  surface.className='memorySurface';
- surface.append(sheet);globe.append(surface);
+ surface.append(depthSheet,sheet);globe.append(surface);
  // Keep individual photos reachable by keyboard and screen reader on the canvas.
  const choices=document.createElement('div');
  choices.className='memoryChoices';
@@ -230,6 +339,42 @@ function memoriesScene(root, previous){
   choices.append(button)
  });
  stage.append(choices);
+ const pointer=select('.memoryPointer'),stamp=select('.memoryDate');
+ const calendar=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'});
+ // Pen strokes in writing order, one continuous line per digit.
+ const digits=[
+  'M12 3C6 1 -2 23 5 24C12 26 19 1 11 4L9 6',
+  'M3 11Q10 7 14 2Q10 13 7 24',
+  'M3 9C10 -3 21 2 11 13L1 24Q7 21 15 23',
+  'M3 7C15 -2 20 4 7 13C20 9 10 29 1 22',
+  'M10 2L1 16L16 14M14 6L8 25',
+  'M16 3L6 4L3 13C18 4 14 26 1 23',
+  'M16 2C7 6 -4 25 6 24C14 23 17 9 5 15',
+  'M3 5Q8 3 17 3Q9 13 5 25M4 13L14 12',
+  'M11 3C3 4 6 10 10 14C19 24 -1 28 2 20C4 14 21 4 11 3',
+  'M14 6C12 -3 -2 16 6 15Q11 14 15 5L6 25'
+ ];
+ function showDate(date){
+  if(!date){if(!stamp.hidden)stamp.hidden=true;return}
+  const {w,h}=size,ratio=frames[selected.index].ratio;
+  stamp.style.left=Math.max(0,(w-h*ratio)/2)+16+'px';
+  stamp.style.setProperty('--photo-top',Math.max(0,(h-w/ratio)/2)+18+'px');
+  if(stamp.dateTime!==date){
+   stamp.dateTime=date;
+   stamp.setAttribute('aria-label',calendar.format(new Date(date+'T12:00:00')));
+   let x=2,delay=100;
+   const strokes=Array.from(date.split('-').reverse().join('.'),(char,i)=>{
+    const dot=char==='.',duration=dot?45:155;
+    const d=dot?'M2 23l.3 -.5':digits[char];
+    const path=`<path transform="translate(${x} ${i%3-1}) rotate(${i%2?2:-2} 8 12)" d="${d}" pathLength="1" style="animation-delay:${delay}ms;animation-duration:${duration}ms"/>`;
+    x+=dot?7:17;
+    delay+=duration+18;
+    return path
+   });
+   stamp.innerHTML='<svg aria-hidden="true" viewBox="0 0 156 30">'+strokes.join('')+'</svg>'
+  }
+  stamp.hidden=false
+ }
  const meter=select('.tourMeter'),driftRate=.00016;
  let advance=null,tourPress=null,press=null;
  function releasePress(){
@@ -240,8 +385,13 @@ function memoriesScene(root, previous){
  const overview=.76;
  const horizon=1.38;
  const globeRadius=(w,h)=>Math.max(w,h)*.515;
+ function framingScale(){
+  const {w,h}=size;
+  const fittedRadius=Math.min(w*.44,h*.40);
+  return mix(1,fittedRadius/globeRadius(w,h),camera.framing||0)
+ }
  const home={x:.18,y:.14,focus:0};
- let wheelTimer;
+ let wheelTimer,overviewSettling=false;
  let camera={...home},size,raf,timer,driftTimer,selected=null,origin=null,video=null;
  let outgoing=null,detailGesture=null,strip=null,settling=false;
  let dragged=false,momentum={x:0,y:0},lastMove=0;
@@ -284,6 +434,7 @@ function memoriesScene(root, previous){
   }
   choices.hidden=value!=='free'||!atlas;
   stage.dataset.phase=value;
+  if(value!=='tour')stamp.hidden=true;
   syncReel();
   header.hidden=!['title','unfold'].includes(value);
  }
@@ -293,7 +444,7 @@ function memoriesScene(root, previous){
   const scale=Math.min(2,devicePixelRatio,Math.sqrt(2400000/Math.max(1,w*h)));
   size={w,h,base,scale};
   const width=Math.round(w*scale),height=Math.round(h*scale);
-  if(sheet.width!==width||sheet.height!==height){sheet.width=width;sheet.height=height}
+  if(sheet.width!==width||sheet.height!==height){sheet.width=depthSheet.width=width;sheet.height=depthSheet.height=height}
   stage.style.setProperty('--card-size',base+'px');
   stage.style.setProperty('--full-size',Math.max(w,h)+'px');
   if(gridReady||stage.dataset.phase!=='title')paint()
@@ -302,29 +453,56 @@ function memoriesScene(root, previous){
  function pick(clientX,clientY){
   const rect=globe.getBoundingClientRect(),{w,h,base}=size;
   const x=clientX-rect.left-w/2,y=clientY-rect.top-h/2;
-  const radius=globeRadius(w,h),edge=Math.hypot(x,y)/radius;
+  const scale=framingScale(),radius=globeRadius(w,h)*scale,edge=Math.hypot(x,y)/radius;
   if(edge>=Math.sin(horizon))return null;
-  const unit=1.18*base*overview*(edge?edge/Math.asin(edge):1);
+  const unit=1.18*base*overview*scale*(edge?edge/Math.asin(edge):1);
   const u=camera.x+x/unit,col=Math.round(u),v=camera.y+y/unit-stagger(col);
   return tileAt(col,Math.round(v))
  }
+ const cardMesh=new Float32Array(18);
+ let lastGlobeX=0,lastGlobeY=0,lastGlobePaint=0,globeSway=0;
  function paint(){
   cancelAnimationFrame(paintFrame);paintFrame=0;
   if(!alive||(!gridReady&&stage.dataset.phase==='title'))return;
   const {w,h,base}=size;
   if(!base)return;
   const focus=camera.focus;
-  const pitch=base*overview;
+  showDate(stage.dataset.phase==="tour"&&focus===1&&selected&&!outgoing&&!strip?frames[selected.index].date:null);
+  const framing=framingScale();
+  const pitch=base*overview*framing;
   const gap=.046,cell=1.18*pitch;
   const tour=stage.dataset.phase==='tour'||stage.dataset.phase==='unfold';
   // Spread centres by angle along the globe. Faces foreshorten continuously
   // towards the horizon, then fade out before they could turn into slivers.
-  const radius=globeRadius(w,h);
+  const radius=globeRadius(w,h)*framing;
   const flying=atlas&&ink;
   const grid=tiles||atlas,side=grid?.width/10;
   const scale=size.scale;
   const draw=!!flying&&focus<1;
+  const perspective=draw&&projection?.ready(grid);
+  depthSheet.hidden=!perspective;
   if(sheet.hidden===draw)sheet.hidden=!draw;
+  if(perspective)projection.begin();
+  const angularScale=cell/radius;
+  const now=performance.now();
+  const elapsed=clamp(now-lastGlobePaint,8,50);
+  const speed=lastGlobePaint?Math.hypot(camera.x-lastGlobeX,camera.y-lastGlobeY)*16/elapsed:0;
+  lastGlobeX=camera.x;lastGlobeY=camera.y;lastGlobePaint=now;
+  globeSway=mix(globeSway,clamp(speed/.35,0,1),1-Math.exp(-elapsed/155));
+  const motion=reduced.matches?0:1;
+  const time=now/1000;
+  function shapeCard(x,y,half,roll,lift,bow){
+   const cos=Math.cos(roll),sin=Math.sin(roll);
+   for(let i=0;i<9;i++){
+    const u=i%3-1,v=Math.floor(i/3)-1;
+    const px=x+half*(u*cos-v*sin),py=y+half*(u*sin+v*cos);
+    // Keep the seat on the globe. The outer edges rise and settle independently.
+    const angle=Math.sqrt(px*px+py*py)*angularScale;
+    const factor=(angle?cell*Math.sin(angle)/angle:cell)*(1+lift+bow*(u*u*.72+v*v*.28));
+    cardMesh[i*2]=w/2+px*factor;cardMesh[i*2+1]=h/2+py*factor
+   }
+   return cardMesh
+  }
   if(draw){
    if(!points.size)updateLiveTiles();
    ink.resetTransform();
@@ -333,9 +511,11 @@ function memoriesScene(root, previous){
   const visible=new Set();
   const pressure=press?clamp((performance.now()-press.start)/85,0,1):0;
   const extent=horizon/Math.sin(horizon);
-  const nx=focus===1?0:Math.ceil(w*.5*extent/cell+1);
-  const ny=focus===1?0:Math.ceil(h*.5*extent/cell+1);
+  const limit=radius*horizon/cell;
+  const nx=focus===1?0:Math.ceil(Math.min(limit,w*.5*extent/cell)+1);
+  const ny=focus===1?0:Math.ceil(Math.min(limit,h*.5*extent/cell)+1);
   const span=1-2*gap;
+  const half=span/2;
   for(let col=Math.round(camera.x)-nx;col<=Math.round(camera.x)+nx;col++){
    const x=col-camera.x,centerRow=Math.round(camera.y-stagger(col));
    for(let row=centerRow-ny;row<=centerRow+ny;row++){
@@ -351,23 +531,45 @@ function memoriesScene(root, previous){
     if(!current&&focus===1)continue;
     const fade=1-smooth(clamp((angle-.91)/(horizon-.91),0,1));
     const opacity=(1-focus)*fade*(1-.34*edge**2);
-    // One local tangent for both the canvas tile and the opening photo.
+    // The local tangent keeps the Canvas 2D fallback and press outline aligned.
     const slope=r2?(cell*Math.cos(angle)-factor)/r2:0;
     const vx=(factor+x*x*slope)*span,wy=(factor+y*y*slope)*span;
     const vy=x*y*slope*span,wx=vy;
+    // Stable phases are tied to the seat, so entering the viewport never resets a card.
+    const seed=(Math.imul(col,73856093)^Math.imul(row,19349663))>>>0;
+    const phase=seed%1024*.0061359,timeAtSeat=time*(1.55+(seed%13)*.076)+phase;
+    const rim=edge*edge;
+    const energy=motion*(1-(current?focus:0));
+    const sway=Math.sin(timeAtSeat),flutter=Math.sin(timeAtSeat*2.37+phase);
+    const ripple=Math.sin(time*1.85+col*.61-row*.48);
+    const roll=energy*(.056*sway+.047*flutter+.068*globeSway*ripple)*(1+.72*rim);
+    const lift=energy*(.006*ripple+rim*(.014*sway+.008*flutter));
+    const bow=energy*(.007+.005*flutter)*(.25+.75*rim);
+    const breathing=1+energy*(.028*sway+.014*ripple);
     if(flying&&!(current&&focus>0)){
      const pressed=press&&press.x===col&&press.y===row+stagger(col);
-     ink.setTransform(vx*scale,vy*scale,wx*scale,wy*scale,(cx-(vx+wx)/2)*scale,(cy-(vy+wy)/2)*scale);
-     if(pressed){
-      const inset=.039*(1-(1-pressure)**3);
-      ink.translate(inset,inset);ink.scale(1-2*inset,1-2*inset)
-     }
+     const inset=pressed ? .039*(1-(1-pressure)**3):0;
      const index=((col+row*8)%frames.length+frames.length)%frames.length;
-     const sx=index%10,sy=Math.floor(index/10);
-     ink.globalAlpha=opacity;
      const slot=liveTime>=0&&frames[index].video?slots.indexOf(index):-1;
-     if(slot>=0)ink.drawImage(liveTiles,slot%3*144+1,Math.floor(slot/3)*144+1,142,142,0,0,1,1);
-     else ink.drawImage(grid,sx*side+1,sy*side+1,side-2,side-2,0,0,1,1);
+     const source=slot>=0?liveTiles:grid;
+     const stride=slot>=0?144:side;
+     const columns=slot>=0?3:10;
+     const cellIndex=slot>=0?slot:index;
+     const left=(cellIndex%columns)*stride+1,top=Math.floor(cellIndex/columns)*stride+1;
+     const length=stride-2;
+     if(perspective){
+      projection.add(shapeCard(x,y,half*breathing*(1-2*inset),roll,lift,bow),slot>=0,left/source.width,top/source.height,
+       (left+length)/source.width,(top+length)/source.height,opacity)
+     }
+     if(!perspective||pressed){
+      ink.setTransform(vx*scale,vy*scale,wx*scale,wy*scale,(cx-(vx+wx)/2)*scale,(cy-(vy+wy)/2)*scale);
+      ink.translate(.5,.5);
+      ink.rotate(roll);ink.scale(breathing*(1-2*inset),breathing*(1-2*inset));ink.translate(-.5,-.5)
+      if(!perspective){
+       ink.globalAlpha=opacity;
+       ink.drawImage(source,left,top,length,length,0,0,1,1)
+      }
+     }
      if(pressed){
       ink.globalAlpha=opacity*pressure*.84;
       ink.strokeStyle='#fff9ed';ink.lineWidth=.024;
@@ -397,7 +599,19 @@ function memoriesScene(root, previous){
      const side=expanded?Math.max(w,h):base,k=expanded?focus:0;
      const a=mix(vx,side,k),b=vy*(1-k),c=wx*(1-k),d=mix(wy,side,k);
      el.style.left=el.style.top='';
-     el.style.transform='matrix('+[a/side,b/side,c/side,d/side,cx-(a+c)/2,cy-(b+d)/2].join(',')+')'
+     if(projection?.ready(grid)){
+      const mesh=shapeCard(x,y,half*breathing,roll,lift,bow);
+      const quad=[mesh[0],mesh[1],mesh[4],mesh[5],mesh[12],mesh[13],mesh[16],mesh[17]];
+      for(let corner=0;corner<4;corner++){
+       quad[corner*2]=mix(quad[corner*2],cx+((corner&1)-.5)*side,k);
+       quad[corner*2+1]=mix(quad[corner*2+1],cy+((corner>>1)-.5)*side,k)
+      }
+      const [ax,ay,bx,by,dx,dy,,,g,h]=galleryQuad(...quad.slice(0,8));
+      el.style.transform='matrix3d('+[(bx*(1+g)-ax)/side,(by*(1+g)-ay)/side,0,g/side,
+       (dx*(1+h)-ax)/side,(dy*(1+h)-ay)/side,0,h/side,0,0,1,0,ax,ay,0,1].join(',')+')'
+     }else{
+      el.style.transform='matrix('+[a/side,b/side,c/side,d/side,cx-(a+c)/2,cy-(b+d)/2].join(',')+')'
+     }
     }
     if(expanded&&active.full){
      const img=active.full;
@@ -432,6 +646,7 @@ function memoriesScene(root, previous){
     }
    }
   }
+  if(perspective)projection.paint(w,h,grid,liveTiles,liveTime);
   for(const [id,el] of mounted){
    if(!visible.has(id)){
     // The outgoing clip stays on its own tile until that tile leaves the view.
@@ -442,43 +657,72 @@ function memoriesScene(root, previous){
   stage.classList.toggle('near',focus>.58);
   if(stage.style.getPropertyValue('--focus')!==String(focus))stage.style.setProperty('--focus',focus);
  }
- function animate(target,duration,done,flight=false,rollOut=false){
+ function runMotion(duration,step,done){
   cancelAnimationFrame(raf);
-
-  if(reduced.matches){camera=target;paint();done?.();return}
-  const from=camera,start=performance.now();
-  const intro=stage.dataset.phase==='unfold';
-  const ease=smooth;
-  const dx=target.x-from.x,dy=target.y-from.y;
-  const arc=flight?(Math.random()-.5)*.23:0;
-  let elapsed=0,last=start;
+  if(reduced.matches){step(1);done?.();return}
+  const start=performance.now();
   function tick(now){
-   // A missed frame must not teleport the camera several rows ahead.
-   elapsed+=clamp(now-last,0,flight?34:duration);last=now;
-   const t=clamp(elapsed/duration,0,1);
-   if(intro&&t<.12){raf=requestAnimationFrame(tick);return}
-   if(flight){
-    // Retreat and lateral movement share one clock. Curve away before reaching the grid.
-    const u=clamp((t-(intro ? .12 : .14))/(intro ? .71 : .72),0,1);
-    const travel=ease(u),speed=Math.sin(Math.PI*travel);
-    const retreat=from.focus*(1-smooth(Math.min(1,t/.30)));
-    const arrival=smooth(clamp((t-.665)/.335,0,1));
-    camera={x:from.x+dx*travel-dy*arc*speed,y:from.y+dy*travel+dx*arc*speed,
-     focus:retreat+arrival};
-    if(!retreat)outgoing=null;
-
-   }else{
-    const travel=rollOut?smooth(t):1-(1-t)**3*(1+2*t);
-    camera={x:mix(from.x,target.x,travel),y:mix(from.y,target.y,travel),
-     lift:(from.lift||0)*(1-travel),focus:mix(from.focus,target.focus,travel)}
-   }
-   if(t===1)camera=target;
-   // Ramp up to the globe's cruising speed while the camera pulls back.
-   if(rollOut)camera.x=from.x+driftRate*duration*t*t/2;
-   paint();
-   if(t<1)raf=requestAnimationFrame(tick);else done?.()
+   const t=clamp((now-start)/duration,0,1);
+   step(t);
+   if(t<1)raf=requestAnimationFrame(tick);
+   else done?.()
   }
   raf=requestAnimationFrame(tick)
+ }
+ function animate(target,duration,done,rollOut=false){
+  const from=camera;
+  runMotion(duration,t=>{
+   const travel=rollOut?smooth(t):1-(1-t)**3*(1+2*t);
+   camera={
+    x:mix(from.x,target.x,travel),y:mix(from.y,target.y,travel),
+    lift:(from.lift||0)*(1-travel),focus:mix(from.focus,target.focus,travel),
+    framing:mix(from.framing||0,target.framing||0,travel)
+   };
+   if(rollOut)camera.x=from.x+driftRate*duration*t*t/2;
+   paint()
+  },done)
+ }
+ function clickThrough(tile,intro,done){
+  const from=camera;
+  const direction=tile.x>=from.x?1:-1;
+  const offsetX=direction*.87,offsetY=tile.y>=from.y?.74:-.74;
+  const duration=intro?2680:2220;
+  const clickAt=duration-670;
+  let clicked=false;
+  pointer.classList.remove('clicking');
+  runMotion(duration,t=>{
+   const ms=t*duration;
+   const beat=(start,length)=>smooth(clamp((ms-start)/length,0,1));
+   const scroll=beat(intro?120:240,clickAt-(intro?520:640));
+   const open=beat(clickAt+160,510);
+   const retreat=from.focus*(1-beat(0,430));
+   const arc=Math.sin(scroll*Math.PI);
+   const framing=(intro?1:.52*beat(0,475))*(1-beat(clickAt-1150,770));
+   camera={
+    x:mix(from.x,tile.x-offsetX,scroll)+offsetX*open,
+    y:mix(from.y,tile.y-offsetY,scroll)+offsetY*open+.55*direction*arc,
+    framing,focus:retreat+open
+   };
+   if(!retreat)outgoing=null;
+   // The cursor lands on the projected seat before the camera advances.
+   const {w,h,base}=size;
+   const radius=globeRadius(w,h),cell=1.18*base*overview;
+   const angle=Math.hypot(offsetX,offsetY)*cell/radius;
+   const unit=cell*Math.sin(angle)/angle;
+   const seek=beat(clickAt-990,740);
+   const x=mix(-direction*w*.26,offsetX*unit,seek);
+   const y=mix(h*.19,offsetY*unit,seek)-Math.sin(seek*Math.PI)*Math.min(w,h)*.15;
+   pointer.style.transform='translate3d('+x+'px,'+y+'px,0)';
+   pointer.style.opacity=beat(clickAt-1050,190)*(1-beat(clickAt+150,220));
+   if(!clicked&&ms>=clickAt){
+    clicked=true;press={...tile,start:performance.now()};
+    pointer.classList.add('clicking');foley.play('photoSelect')
+   }
+   if(open>0)press=null;
+   paint()
+  },()=>{
+   press=null;pointer.style.opacity=0;pointer.classList.remove('clicking');done()
+  })
  }
  let sound=null;
  const audioButton=select('.memoryAudio');
@@ -533,6 +777,9 @@ function memoriesScene(root, previous){
   let last=performance.now();
   const start=last;
   function tick(now){
+   if(reduced.matches){
+    reel.pause();paint();return
+   }
    const elapsed=clamp(now-last,0,64);
    last=now;
    camera.x+=elapsed*driftRate*(rolling?1:smooth(clamp((now-start)/650,0,1)));
@@ -547,7 +794,9 @@ function memoriesScene(root, previous){
   if(rolling)drift(true);else driftTimer=setTimeout(drift,850);
  }
  function manual(rolling=false){
-  clearTimeout(wheelTimer);pinch=null;
+  pointer.style.opacity=0;pointer.classList.remove('clicking');
+  clearTimeout(wheelTimer);pinch=null;overviewSettling=false;
+  camera.framing=Number(camera.framing>=.5);
   clearTimeout(timer);clearTimeout(driftTimer);cancelAnimationFrame(raf);stopVideo();paper?.remove();
   press=null;resetStrip();neighbors.clear();previews.clear();outgoing=null;detailGesture=null;queued=null;
   camera.focus=0;camera.lift=0;selected=null;origin=null;
@@ -646,7 +895,7 @@ function memoriesScene(root, previous){
   media.ready.then(image=>{
    if(alive&&selected===tile&&image&&tile.resumeAt==null){tile.full=image;requestPaint()}
   });
-  animate({x:tile.x,y:tile.y,focus:1},automatic?(intro?2440:1750+Math.random()*320):prepared?Math.max(100,320*(1-camera.focus)):390,()=>{
+  const finish=()=>{
    if(intro)setPhase('tour');
 
    const el=mounted.get(tile.id);
@@ -655,7 +904,40 @@ function memoriesScene(root, previous){
    }
    paint();arrived?.();
    if(automatic)warmNeighbors()
-  },automatic)
+  };
+  if(automatic)clickThrough(tile,intro,finish);
+  else animate({x:tile.x,y:tile.y,focus:1,framing:camera.framing},
+   prepared?Math.max(100,320*(1-camera.focus)):390,finish)
+ }
+ const hint=select('.memoryHint'),finger=select('.memoryFinger');
+ function dismissHint(){
+  if(hint.hidden)return;
+  hint.hidden=true;
+  cancelAnimationFrame(raf);
+  resumeAfterIdle()
+ }
+ stage.addEventListener('pointerdown',dismissHint,true);
+ stage.addEventListener('wheel',dismissHint,{capture:true,passive:true});
+ stage.addEventListener('keydown',dismissHint,true);
+ function demonstrate(){
+  manual(true);
+  if(reduced.matches||document.hidden||points.size)return;
+  hint.hidden=false;
+  const start=camera.x,end=Math.round(start)+2;
+  // Two columns keep the same row stagger, leaving a card under the fingertip.
+  runMotion(4400,t=>{
+   const ms=t*4400;
+   const beat=(at,length)=>smooth(clamp((ms-at)/length,0,1));
+   const swipe=beat(630,1130),aim=beat(1960,650);
+   camera.x=mix(start,end,swipe);
+   const x=(end-start)*(.5-swipe)*(1-aim)*size.base*1.18*overview;
+   const tap=beat(2780,150)-beat(2930,230);
+   finger.style.transform='translate3d('+x+'px,0,0) scale('+(1-.16*tap)+')';
+   hint.style.opacity=beat(0,320)*(1-beat(3920,480));
+   if(ms>=1900)hint.classList.add('choose');
+   if(ms>=2820)finger.classList.add('tap');
+   paint()
+  },()=>{hint.hidden=true;resumeAfterIdle(true)})
  }
  function tour(){
   clearTimeout(timer);stopVideo();if(stage.dataset.phase!=='unfold')setPhase('tour');
@@ -664,10 +946,10 @@ function memoriesScene(root, previous){
   meter.innerHTML='<i></i>'.repeat(count);
   initialStops=null;
   function visit(){
-   if(!stops.length){if(alive)manual(true);return}
+   if(!stops.length){if(alive)demonstrate();return}
    const index=stops.shift();
    const angle=Math.random()*Math.PI*2;
-   const distance=stage.dataset.phase==='unfold'?4.8:5.5;
+   const distance=stage.dataset.phase==='unfold'?10:6.5;
    const y=camera.y+Math.sin(angle)*distance,x=camera.x+Math.cos(angle)*distance;
    // Search adjacent rows too, so a repeated frame never adds a 30-column jump.
    let tile,best=Infinity;
@@ -683,7 +965,7 @@ function memoriesScene(root, previous){
     else if(!lightConnection())closing.prepareGreeting();
     if(!globe.classList.contains("sharpGrid"))loadSharpGrid();
     const clip=video,bar=meter.children[count-stops.length-1];
-    const start=performance.now(),photoMs=1550,videoSeconds=2.85;
+    const start=performance.now(),photoMs=3200,videoSeconds=3.8;
     meter.classList.add('show');
     advance=leave;
     function leave(){
@@ -693,7 +975,7 @@ function memoriesScene(root, previous){
      meter.classList.remove('show');
      if(clip)sound?.fade(0,.42);
      if(stops.length)visit();
-     else animate({...camera,focus:0},920,visit,false,true)
+     else animate({...camera,focus:0},720,visit,true)
     }
     function progress(now){
      if(advance!==leave)return;
@@ -717,13 +999,15 @@ function memoriesScene(root, previous){
   animate(destination,Math.max(160,330*camera.focus),manual)
  }
  function openFrame(tile){
+  dismissHint();
+  if(overviewSettling)return;
   if(stage.dataset.phase==='detail'){closeDetail();return}
   tile.chosen=true;
   cancelAnimationFrame(raf);clearTimeout(timer);clearTimeout(driftTimer);origin={...camera};setPhase('detail');
   approach(tile,false)
  }
  function rotate(dx,dy,immediate=false){
-  const sensitivity=1/(1.18*size.base*overview);
+  const sensitivity=1/(1.18*size.base*overview*framingScale());
   camera.x-=dx*sensitivity;camera.y-=dy*sensitivity;
   if(immediate)paint();else requestPaint()
  }
@@ -766,9 +1050,14 @@ function memoriesScene(root, previous){
  }
  function previewPinch(ratio){
   const {start,tile}=pinch;
-  if(!tile)return;
   pinch.ratio=ratio;
-  const progress=smooth(clamp((ratio-1)/1.16,0,1));
+  const startFraming=start.framing||0;
+  // A pinch can move between the fitted globe, the close globe and a photo.
+  const closeAt=startFraming>.5?1.55:1;
+  camera.framing=ratio<1
+   ?mix(startFraming,1,smooth(clamp((1-ratio)/.45,0,1)))
+   :startFraming*(1-smooth(clamp((ratio-1)/.55,0,1)));
+  const progress=tile?smooth(clamp((ratio-closeAt)/1.16,0,1)):0;
   if(progress>0&&!pinch.media){
    const gesture=pinch;
    previewTile(tile);
@@ -777,8 +1066,8 @@ function memoriesScene(root, previous){
     if(alive&&pinch===gesture&&image&&tile.resumeAt==null){tile.full=image;requestPaint()}
    })
   }
-  camera.x=mix(start.x,tile.x,progress);
-  camera.y=mix(start.y,tile.y,progress);
+  camera.x=mix(start.x,tile?.x??start.x,progress);
+  camera.y=mix(start.y,tile?.y??start.y,progress);
   camera.focus=progress;
   selected=progress?tile:null;
   requestPaint()
@@ -789,13 +1078,18 @@ function memoriesScene(root, previous){
   pinch=null;
   if(!cancelled&&tile&&camera.focus>=.5){
    origin=start;setPhase('detail');approach(tile,false,null,media)
-  }else if(camera.focus){
-   setPhase('detail');animate(start,150+camera.focus*130,manual)
-  }else manual()
+  }else{
+   const framing=cancelled?(start.framing||0):Number(camera.framing>=.5);
+   const target={...start,framing};
+   if(camera.focus||Math.abs(camera.framing-framing)>.001){
+    overviewSettling=true;
+    animate(target,190,manual)
+   }else manual()
+  }
  }
  function resetStrip(){
   strip?.el.remove();strip=null;settling=false;
-  surface.style.translate=''
+  surface.style.translate='';
  }
  function slideBy(dx){
   const direction=dx<0?1:-1;
@@ -828,6 +1122,7 @@ function memoriesScene(root, previous){
   positionStrip(dx)
  }
  function positionStrip(dx){
+  stamp.hidden=true;
   const {direction}=strip;
   strip.dx=clamp(dx,-size.w,size.w);
   surface.style.translate=strip.dx+'px';
@@ -871,7 +1166,7 @@ function memoriesScene(root, previous){
    tile.full=tile.full||image;selected=tile;warmNeighbors();
    // Return to the same globe scale and framing after browsing neighbours.
    origin={...origin,x:origin.x+tile.x-camera.x,y:origin.y+tile.y-camera.y};
-   camera={x:tile.x,y:tile.y,focus:1};
+   camera={x:tile.x,y:tile.y,focus:1,framing:camera.framing};
    paint();
    if(media.clip){
     startClip(media.clip,mounted.get(tile.id));
@@ -974,7 +1269,7 @@ function memoriesScene(root, previous){
   }
  }
  globe.addEventListener('pointerdown',e=>{
-  if(e.button!==0||points.size>=2)return;
+  if(overviewSettling||e.button!==0||points.size>=2)return;
   if(pinch&&!points.size){snapPinch();return}
   if(tourPress)takeOver();
   if(stage.dataset.phase==='tour'){
@@ -1042,7 +1337,7 @@ function memoriesScene(root, previous){
   else if(!points.size)resumeAfterIdle()
  });
  globe.addEventListener('wheel',e=>{
-  e.preventDefault();if(points.size)return;
+  e.preventDefault();if(overviewSettling||points.size)return;
   const unit=e.deltaMode===1?16:e.deltaMode===2?size.h:1;
   const zoom=e.ctrlKey||e.metaKey;
   if(stage.dataset.phase==='detail'){
@@ -1053,11 +1348,12 @@ function memoriesScene(root, previous){
   cancelAnimationFrame(raf);clearTimeout(driftTimer);
   if(zoom){
    pinch??={start:{...camera},tile:pick(e.clientX,e.clientY),ratio:1};
-   previewPinch(clamp(pinch.ratio*Math.exp(-e.deltaY*unit*.006),1,2.16));
+   previewPinch(clamp(pinch.ratio*Math.exp(-e.deltaY*unit*.006),.55,2.71));
    clearTimeout(wheelTimer);wheelTimer=setTimeout(snapPinch,120)
   }else if(!pinch){rotate(-e.deltaX*unit,-e.deltaY*unit);resumeAfterIdle()}
  },{passive:false});
  stage.addEventListener('keydown',e=>{
+  if(overviewSettling){e.stopPropagation();return}
   if(choices.contains(e.target)){e.stopPropagation();return}
   if(stage.dataset.phase==='detail'){
    e.stopPropagation();
@@ -1076,7 +1372,7 @@ function memoriesScene(root, previous){
   if(delta){e.preventDefault();e.stopPropagation();manual();rotate(...delta)}
  });
  const visibility=()=>{
-  if(document.hidden){tourPress=null;pinch=null;points.clear();manual()}
+  if(document.hidden){dismissHint();tourPress=null;pinch=null;points.clear();manual()}
   else {syncReel();resumeAfterIdle()}
  };
  const resize=new ResizeObserver(measure);
@@ -1089,7 +1385,7 @@ function memoriesScene(root, previous){
  }
  setPhase('title');
  measure();resize.observe(globe);
- const lead=opening?(paper?2350:1660):0;
+ const lead=opening?(paper?1880:1170):0;
  const started=performance.now();
  let sharpening=false;
  function loadSharpGrid(){
@@ -1116,7 +1412,7 @@ function memoriesScene(root, previous){
   }
   if(gridReady)globe.classList.add('hasGrid');
   if(stage.dataset.phase==='title'&&atlas){
-   camera={x:-4,y:2,focus:0};
+   camera={x:-4,y:2,focus:0,framing:0};
    paint();
 
   }
@@ -1126,12 +1422,16 @@ function memoriesScene(root, previous){
   timer=setTimeout(()=>{
    paper?.remove();
    setPhase('unfold');
-   camera={x:-4,y:2,focus:0};
+   camera={x:-4,y:2,focus:0,framing:1};
    tour()
   },Math.max(0,lead-performance.now()+started))
  });
  document.addEventListener('visibilitychange',visibility);
- reduced.addEventListener('change',syncReel);
+ function motionPreferenceChanged(){
+  dismissHint();
+  syncReel();resumeAfterIdle();requestPaint()
+ }
+ reduced.addEventListener('change',motionPreferenceChanged);
  return {
   skip(){
    if(advance){advance();return true}
@@ -1142,10 +1442,11 @@ function memoriesScene(root, previous){
   destroy(){
    clearTimeout(wheelTimer);cancelAnimationFrame(paintFrame);resetStrip();alive=false;queued=null;releaseMemories();
    clearTimeout(timer);clearTimeout(driftTimer);cancelAnimationFrame(raf);stopVideo();resize.disconnect();
-   reduced.removeEventListener('change',syncReel);
+   reduced.removeEventListener('change',motionPreferenceChanged);
    if(previewCallback)reel.cancelVideoFrameCallback(previewCallback);
    reel.onplaying=null;reel.pause();reel.remove();reel.removeAttribute('src');reel.load();
-   decoded.width=liveTiles.width=sheet.width=1;
+   projection?.destroy();
+   decoded.width=liveTiles.width=depthSheet.width=sheet.width=1;
    if(tiles instanceof HTMLCanvasElement)tiles.width=1;
    tiles=atlas=advance=null;
    document.removeEventListener('visibilitychange',visibility)
