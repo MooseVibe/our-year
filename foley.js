@@ -1,15 +1,45 @@
 const keepsakes={video:'for-you.mp4',voice:'for-you-voice.mp4',photo:'memories/37.webp',song:'story-outro.mp3'};
 // МАЯК X — Украсть тебя. Integrated loudness of the MP3 is -9.2 LUFS.
-const musicLevel={normal:.21,underEffect:.122,quiet:.125,underVideo:.055, kitchen:.044,walk:.083};
+const musicLevel={normal:.21,underEffect:.122,quiet:.125,underVideo:.072, kitchen:.044,walk:.083};
 const foley=(()=>{
  let foregroundVideo,musicRecovery;
- let ctx,bed,musicFilter,track,noise,activePage=0,ui,duckUntil=0;
- let openingTrack;
+ let ctx,bed,track,noise,activePage=0,ui,duckUntil=0;
+ let openingTrack,musicStarted;
+ function loadTrack(){
+  return openingTrack??=fetch(keepsakes.song).then(r=>{
+   if(!r.ok)throw Error('Music unavailable');
+   return r.arrayBuffer()
+  }).catch(()=>null)
+ }
  function warmOpening(){
-  if(!track&&!openingTrack&&keepsakes.song&&!navigator.connection?.saveData){
-   openingTrack=new Audio(keepsakes.song);
-   openingTrack.preload='auto'
+  if(!bed&&keepsakes.song&&!navigator.connection?.saveData&&location.protocol!=='file:')loadTrack()
+ }
+ // One looping clock for the entire story. Video events only automate the gain.
+ async function startBed(engine){
+  bed=engine.createGain();
+  bed.gain.value=activePage===1?musicLevel.normal:0;
+  bed.connect(engine.destination);
+  musicStarted=null;track=null;
+  try{
+   if(location.protocol==='file:')throw Error('Local playback');
+   const bytes=await loadTrack();
+   openingTrack=null;
+   if(!bytes)throw Error('Music unavailable');
+   const buffer=await engine.decodeAudioData(bytes);
+   if(engine!==ctx)return;
+   const musicSource=engine.createBufferSource();
+   musicSource.buffer=buffer;musicSource.loop=true;
+   musicSource.connect(bed);
+   musicStarted=engine.currentTime;
+   musicSource.start(musicStarted)
+  }catch{
+   if(engine!==ctx)return;
+   track=new Audio(keepsakes.song);track.loop=true;
+   track.addEventListener('pause',restoreAfterVideo);
+   engine.createMediaElementSource(track).connect(bed);
+   if(!document.hidden)playTrack()
   }
+  mix()
  }
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  if(location.protocol!=='file:')import('./ui-sounds.js').then(m=>ui=m.playUISound).catch(()=>{});
@@ -48,20 +78,7 @@ const foley=(()=>{
    noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
    const data=noise.getChannelData(0);
    for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
-   if(keepsakes.song){
-    track=openingTrack&&!openingTrack.error?openingTrack:new Audio(keepsakes.song);
-    openingTrack=null;track.loop=true;
-    track.addEventListener('pause',restoreAfterVideo);
-    track.addEventListener('ended',()=>{
-     if(track.ended){track.currentTime=0;restoreAfterVideo()}
-    });
-    bed=ctx.createGain();bed.gain.value=activePage===1?musicLevel.normal:0;
-    musicFilter=ctx.createBiquadFilter();
-    musicFilter.type='lowpass';
-    musicFilter.Q.value=.35;
-    musicFilter.frequency.value=18000;
-    ctx.createMediaElementSource(track).connect(musicFilter).connect(bed).connect(ctx.destination)
-   }
+   if(keepsakes.song)startBed(ctx)
   }
   resume();
   // Start a source inside the trusted gesture, even if resume is asynchronous.
@@ -85,8 +102,9 @@ const foley=(()=>{
   function check(){
    if(done||!button.isConnected)return;
    if(!document.hidden){
-    if(!track||track.error)return finish();
-    if(ctx.state==='running'&&!track.paused&&track.currentTime>=.065)return finish();
+    if(!bed||track?.error)return finish();
+    const elapsedAudio=track?(track.paused?0:track.currentTime):musicStarted==null?0:ctx.currentTime-musicStarted;
+    if(ctx.state==='running'&&elapsedAudio>=.065)return finish();
     const elapsed=performance.now()-attempted;
     if(elapsed>3500)return finish();
     if(elapsed>320)button.setAttribute('aria-busy','true')
@@ -244,19 +262,14 @@ const foley=(()=>{
   hold(g,t);
   if(duration)duckUntil=Math.max(duckUntil,t+duration);
   const underVideo=Boolean(foregroundVideo);
-  const cutoff=musicFilter.frequency;
-  hold(cutoff,t);
-  // Hold the bed down from the dedication through the very last frame.
-  if(activePage===16){
-   cutoff.setTargetAtTime(1700,t,.24);
-   g.setTargetAtTime(.04,t,.24);
+  if(underVideo){
+   g.setTargetAtTime(activePage===16 ? .055 : musicLevel.underVideo,t,.085);
    return
   }
-  cutoff.setTargetAtTime(underVideo?950:18000,t,underVideo ? .085 : .29);
-  if(underVideo){
-   g.setTargetAtTime(musicLevel.underVideo,t,.085);
+  if(activePage===16){
+   g.setTargetAtTime(musicLevel.quiet,t,.24);
    return
-  };
+  }
   if(sceneAudible||voice?.audible){
    const short=['count','calendar','card','pop'].includes(voice?.kind);
    const paperLevel=short ? .161 : .133;
@@ -269,14 +282,14 @@ const foley=(()=>{
   }else g.setTargetAtTime(base,t,.34)
  }
  function restoreAfterVideo(){
-  if(!ctx||!track||document.hidden||musicRecovery!==undefined)return;
+  if(!ctx||document.hidden||musicRecovery!==undefined||ctx.state==='running'&&!track?.paused)return;
   // The audio session can be interrupted when a clip starts or ends.
   let attempts=0;
   function recover(){
    if(document.hidden){musicRecovery=undefined;return}
    resume();
    mix();
-   if(++attempts<12&&(attempts===1||track.paused||ctx.state!=='running')){
+   if(++attempts<12&&(track?.paused||ctx.state!=='running')){
     musicRecovery=setTimeout(recover,350)
    }else musicRecovery=undefined
   }
@@ -285,35 +298,80 @@ const foley=(()=>{
  // The iPhone media element has no reliable programmatic volume control.
  // Integrated LUFS of the six local edits. Keep a little of their natural contrast.
  const memoryLUFS={12:-30.4,14:-22.1,32:-19.4,43:-18.6,54:-30.9,55:-24.3};
+ const clipAudio=new Map();
+ function warmClip(clip){
+  if(!ctx||location.protocol==='file:')return;
+  const url=clip.src.replace(/\.mp4$/, '-audio.m4a');
+  if(!clipAudio.has(url)){
+   const pending=fetch(url).then(r=>{
+    if(!r.ok)throw Error('Missing clip audio');
+    return r.arrayBuffer()
+   }).then(data=>ctx.decodeAudioData(data)).catch(()=>{clipAudio.delete(url);return null});
+   clipAudio.set(url,pending)
+  }
+  return clipAudio.get(url)
+ }
  function memorySound(clip){
   const id=clip.src.match(/memories\/(\d+)\.mp4/)?.[1];
-  const trim=10**(Math.min(4,-25.5-(memoryLUFS[id]??-25.5))/20);
-  const detach=followVideo(clip);
-  let source,level;
-  if(ctx&&ctx.state!=='closed'&&location.protocol!=='file:'){
-   level=ctx.createGain();
-   source=ctx.createMediaElementSource(clip);
-   level.gain.value=trim;
-   source.connect(level).connect(ctx.destination)
+  const trim=10**(Math.min(7,-23.5-(memoryLUFS[id]??-25.5))/20);
+  const engine=ctx,level=engine?.createGain();
+  level?.connect(engine.destination);
+  let buffer,source,offset,disposed=false,native=false,playing=false;
+  const detach=followVideo(clip,()=>Boolean(source));
+  function stop(){
+   if(source){source.stop();source.disconnect();source=null}
   }
+  function sync(){
+   if(!buffer||disposed||!playing||clip.paused||clip.seeking||clip.ended||engine.state!=='running')return;
+   const pos=clip.currentTime;
+   if(source&&Math.abs(engine.currentTime-offset-pos)<.085)return;
+   stop();
+   if(pos>=buffer.duration)return;
+   source=engine.createBufferSource();source.buffer=buffer;
+   source.connect(level);offset=engine.currentTime-pos;
+   source.start(0,pos);
+   detach.update()
+  }
+  function start(){playing=true;sync()}
+  function pause(){playing=false;stop()}
+  function seek(){if(clip.readyState>=3)start()}
+  const events={playing:start,pause,waiting:pause,seeking:pause,seeked:seek,ended:pause,timeupdate:sync,error:pause};
+  for(const [event,fn] of Object.entries(events))clip.addEventListener(event,fn);
+  engine?.addEventListener('statechange',sync);
+  function enable(){
+   if(!native||disposed||!clip.muted||clip.ended)return;
+   clip.muted=false;
+   clip.play().catch(()=>{
+    if(disposed)return;
+    clip.muted=true;clip.play().catch(()=>{})
+   })
+  }
+  Promise.resolve(warmClip(clip)).then(decoded=>{
+   if(disposed)return;
+   if(!decoded){native=true;enable();return}
+   buffer=decoded;sync()
+  });
   return {
+   enable,
    fade(value,seconds){
     if(!level)return;
-    value*=trim;
-    const t=ctx.currentTime,g=level.gain;
+    const t=engine.currentTime,g=level.gain;
     hold(g,t);
-    if(seconds)g.linearRampToValueAtTime(value,t+seconds);
-    else g.setValueAtTime(value,t)
+    if(seconds)g.linearRampToValueAtTime(value*trim,t+seconds);
+    else g.setValueAtTime(value*trim,t)
    },
    disconnect(){
-    detach();source?.disconnect();level?.disconnect()
+    disposed=true;
+    for(const [event,fn] of Object.entries(events))clip.removeEventListener(event,fn);
+    engine?.removeEventListener('statechange',sync);
+    stop();detach();level?.disconnect()
    }
   }
  }
- function followVideo(video){
+ function followVideo(video,external=()=>false){
   let playing=false,stallTimer;
   function update(){
-   const audible=playing&&!video.paused&&!video.ended&&!video.muted&&video.volume>0;
+   const audible=playing&&!video.paused&&!video.ended&&(external()||!video.muted&&video.volume>0);
    if(audible){
     if(foregroundVideo===video)return;
     foregroundVideo=video
@@ -322,7 +380,6 @@ const foley=(()=>{
     foregroundVideo=null
    }
    mix()
-   if(audible)restoreAfterVideo()
   }
   function started(){clearTimeout(stallTimer);playing=true;update()}
   function waiting(){
@@ -331,16 +388,16 @@ const foley=(()=>{
   }
   function stopped(){
    clearTimeout(stallTimer);
-   const wasPlaying=playing||foregroundVideo===video;
-   playing=false;update();
-   if(wasPlaying)restoreAfterVideo()
+   playing=false;update()
   }
   const listeners={playing:started,waiting,pause:stopped,ended:stopped,error:stopped,emptied:stopped,volumechange:update};
   for(const [event,listener] of Object.entries(listeners))video.addEventListener(event,listener);
-  return ()=>{
+  function detach(){
    for(const [event,listener] of Object.entries(listeners))video.removeEventListener(event,listener);
    stopped()
   }
+  detach.update=update;
+  return detach
  }
  function page(n){
   if(activePage!==n){pending=null;duckUntil=0;stopNotes()}
@@ -436,5 +493,5 @@ const foley=(()=>{
    }
   }
  }
- return {get audioContext(){return ctx},get audioRunning(){return ctx?.state==="running"},memorySound,page,play,paper,warmOpening,paperAfter,stopPaper,stopFlight,sceneSound,buzz,followVideo,restoreAfterVideo,launchLetter,get ui(){return ui}}
+ return {get audioContext(){return ctx},get audioRunning(){return ctx?.state==="running"},warmClip,memorySound,page,play,paper,warmOpening,paperAfter,stopPaper,stopFlight,sceneSound,buzz,followVideo,restoreAfterVideo,launchLetter,get ui(){return ui}}
 })();

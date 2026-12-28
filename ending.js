@@ -141,7 +141,7 @@ const closing = (()=>{
   const clip=prepareGreeting(),button=scene.querySelector('button');
   greeting=null;
   scene.prepend(clip);
-  const detach=foley.followVideo(clip);
+  const detach=foley.followVideo(clip,()=>Boolean(voice));
   const ctx=foley.audioContext;
   let disposed=false,resume=false,voice,source,offset,waiting=true;
   writeInk(scene.querySelector('h2'),230,43);

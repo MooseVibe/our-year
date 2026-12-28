@@ -756,25 +756,11 @@ function memoriesScene(root, previous){
   el.append(clip);
   sound=foley.memorySound(clip);
   sound?.fade(0,0);sound?.fade(1,.16);
-  clip.muted=false;
-  clip.play().catch(()=>{
-   if(!alive||video!==clip)return;
-   // A direct entry without user activation may require muted autoplay.
-   clip.muted=true;
-   clip.play().catch(()=>{});
-  })
+  clip.muted=true;
+  clip.play().catch(()=>{})
  }
  function enableClipSound(){
-  if(!video?.muted||video.ended||outgoing)return;
-  sound?.fade(0,0);
-  video.muted=false;
-  const current=video;
-  current.play().catch(()=>{
-   if(video!==current)return;
-   current.muted=true;
-   current.play().catch(()=>{})
-  });
-  sound?.fade(1,.35)
+  if(!outgoing)sound?.enable()
  }
  stage.addEventListener('pointerdown',enableClipSound,true);
  stage.addEventListener('pointerup',enableClipSound,true);
@@ -842,6 +828,11 @@ function memoriesScene(root, previous){
   }
  }
  function prepareFrame(index){
+  const media=prepareMedia(index);
+  if(media.clip)foley.warmClip(media.clip);
+  return media
+ }
+ function prepareMedia(index){
   const cached=warmedMedia.get(index);
   warmedMedia.delete(index);
   if(cached)return {index,ready:Promise.resolve(cached.image),
