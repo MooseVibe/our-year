@@ -106,10 +106,29 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 .memoryNeighbor img{position:absolute;inset:0}
 .memoryNeighbor canvas{position:static;width:min(100cqw,100cqh);height:min(100cqw,100cqh)}
 
-.memoryAudio{
- position:absolute;bottom:max(68px,calc(env(safe-area-inset-bottom) + 58px));left:50%;translate:-50% 0;
- z-index:2;padding:12px 18px;white-space:nowrap;border-radius:28px;background:#303030ed;color:#fffaf0;
- font-size:12px;
+.memoryYear{
+ position:absolute;left:41%;translate:-50% -50%;pointer-events:none;
+ fill:none;stroke:#fff6e3;stroke-linecap:round;stroke-linejoin:round;stroke-width:2.35;
+ opacity:0;transform:translateY(7px) rotate(-11deg) scale(.94);
+}
+.memoryYear.visible{opacity:1;transform:rotate(-11deg)}
+.memoryYearLine{stroke:#ffdc70;stroke-width:1.55}
+@media(prefers-reduced-motion:no-preference){
+ .memoryYear{transition:opacity .15s,transform .15s}
+ .memoryYear.visible{transition-duration:.36s}
+ .memoryYear.visible .memoryYearLine{stroke-dasharray:1 1;animation:writeDate .52s .17s ease-out both}
+}
+.memoryNextYear{
+ position:absolute;right:11%;translate:0 50%;rotate:6deg;min-height:44px;
+ align-items:center;gap:12px;padding:8px;color:#fff6e3;background:none;
+ font:500 17px/1 system-ui,sans-serif;letter-spacing:.02em
+}
+.memoryNextYear:not([hidden]){display:flex}
+.memoryNextYear svg{fill:none;stroke:#ffdc70;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;width:44px}
+.memoryNextYear .memoryYearDigits{stroke:currentColor;width:78px;stroke-width:2}
+@media(prefers-reduced-motion:no-preference){
+ .memoryNextYear{animation:nextYearIn .32s .32s ease-out both}
+ @keyframes nextYearIn{from{opacity:0;transform:translateX(-10px)}}
 }
 .tourMeter{
  position:absolute;bottom:max(calc(env(safe-area-inset-bottom) + 22px),calc(1.7svh + 22px));

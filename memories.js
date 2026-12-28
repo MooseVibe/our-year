@@ -312,7 +312,16 @@ function memoriesScene(root, previous){
   </div>
   <time class="memoryDate" hidden></time>
   <div class="tourMeter" aria-hidden="true"></div>
-  <button type="button" class="memoryAudio" hidden>Включить звук</button>
+  <svg class="memoryYear" role="img" aria-label="Наш 2026" viewBox="0 0 110 64">
+   <path transform="translate(2 0) scale(.71)" stroke-width="3.3" d="M8 11Q6 16 3 26M6 20L17 17M20 10C18 14 12 33 23 22M37 14C35 7 24 15 23 23S34 21 38 12C35 19 31 33 44 19L48 11C40 30 47 30 56 12C48 30 56 29 65 11C59 25 61 29 71 20"/>
+   <g class="memoryYearDigits" transform="translate(10 20) scale(1.4)" stroke-width="2.65"></g>
+   <path class="memoryYearLine" pathLength="1" d="M11 61Q48 55 102 59Q79 59 61 62"/>
+  </svg>
+  <button type="button" class="memoryNextYear" aria-label="Дальше, в 2027" hidden>
+   <span>Next</span>
+   <svg viewBox="0 0 54 20" aria-hidden="true"><path d="M2 12Q17 5 51 10M39 2Q44 7 51 10Q44 12 38 18"/></svg>
+   <svg class="memoryYearDigits" viewBox="0 0 70 28" aria-hidden="true"></svg>
+  </button>
   <header class="memoryHeader"><h2><span>И ещё было</span><span>много-много всего</span></h2></header>
  </div>`;
  const stage=root.firstElementChild,select=query=>stage.querySelector(query);
@@ -354,6 +363,12 @@ function memoriesScene(root, previous){
   'M11 3C3 4 6 10 10 14C19 24 -1 28 2 20C4 14 21 4 11 3',
   'M14 6C12 -3 -2 16 6 15Q11 14 15 5L6 25'
  ];
+ const year=select('.memoryYear'),nextYear=select('.memoryNextYear');
+ for(const [parent,label] of [[year,'2026'],[nextYear,'2027']]){
+  parent.querySelector('.memoryYearDigits').innerHTML=Array.from(label,(n,i)=>
+   `<path transform="translate(${i*17} ${i%2})" d="${digits[n]}"/>`).join('')
+ }
+ nextYear.addEventListener('click',e=>{e.stopPropagation();nextScene()});
  function showDate(date){
   if(!date){if(!stamp.hidden)stamp.hidden=true;return}
   const {w,h}=size,ratio=frames[selected.index].ratio;
@@ -443,6 +458,10 @@ function memoriesScene(root, previous){
   const base=Math.sqrt(w*h)*.192;
   const scale=Math.min(2,devicePixelRatio,Math.sqrt(2400000/Math.max(1,w*h)));
   size={w,h,base,scale};
+  const space=h/2-Math.min(w*.44,h*.40)-56;
+  year.style.top=56+space/2+'px';
+  year.style.width=Math.max(0,Math.min(w*.62,space*1.17,300))+'px';
+  nextYear.style.bottom=56+space/2+'px';
   const width=Math.round(w*scale),height=Math.round(h*scale);
   if(sheet.width!==width||sheet.height!==height){sheet.width=depthSheet.width=width;sheet.height=depthSheet.height=height}
   stage.style.setProperty('--card-size',base+'px');
@@ -468,6 +487,9 @@ function memoriesScene(root, previous){
   if(!base)return;
   const focus=camera.focus;
   showDate(stage.dataset.phase==="tour"&&focus===1&&selected&&!outgoing&&!strip?frames[selected.index].date:null);
+  const showYear=stage.dataset.phase==='free'&&camera.framing>.87&&!focus;
+  year.classList.toggle('visible',showYear);
+  if(nextYear.hidden===showYear)nextYear.hidden=!showYear;
   const framing=framingScale();
   const pitch=base*overview*framing;
   const gap=.046,cell=1.18*pitch;
@@ -725,13 +747,6 @@ function memoriesScene(root, previous){
   })
  }
  let sound=null;
- const audioButton=select('.memoryAudio');
- audioButton.hidden=foley.audioRunning;
- audioButton.addEventListener('click',e=>{
-  e.stopPropagation();
-  audioButton.hidden=true;
-  enableClipSound()
- });
  function startClip(clip,el){
   video=clip;
   // Keep the decoded photo visible until the video actually submits its first frame.
@@ -742,11 +757,10 @@ function memoriesScene(root, previous){
   sound=foley.memorySound(clip);
   sound?.fade(0,0);sound?.fade(1,.16);
   clip.muted=false;
-  audioButton.hidden=foley.audioRunning;
   clip.play().catch(()=>{
    if(!alive||video!==clip)return;
    // A direct entry without user activation may require muted autoplay.
-   clip.muted=true;audioButton.hidden=false;
+   clip.muted=true;
    clip.play().catch(()=>{});
   })
  }
@@ -757,14 +771,13 @@ function memoriesScene(root, previous){
   const current=video;
   current.play().catch(()=>{
    if(video!==current)return;
-   current.muted=true;audioButton.hidden=false;
+   current.muted=true;
    current.play().catch(()=>{})
   });
   sound?.fade(1,.35)
  }
- stage.addEventListener('pointerdown',e=>{
-  if(e.target!==audioButton&&foley.audioRunning)audioButton.hidden=true
- },true);
+ stage.addEventListener('pointerdown',enableClipSound,true);
+ stage.addEventListener('pointerup',enableClipSound,true);
  function stopVideo(){
   sound?.disconnect();sound=null;
   if(video){
