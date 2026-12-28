@@ -35,7 +35,7 @@ main:has(.memoryStage) footer button{pointer-events:auto}
  background-image:url("memories/grid.webp");background-size:1000% 600%;background-repeat:no-repeat;
 }
 .sharpGrid .memoryFrame:not(.focused){background-image:url("memories/grid-hd.webp")}
-.memoryFrame img,.memoryFrame video{
+.memoryFrame img,.memoryFrame canvas,.memoryFrame video{
  position:absolute;left:50%;top:50%;translate:-50% -50%;
  display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;
 }
@@ -47,7 +47,7 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 .memoryStage:is([data-phase=tour],[data-phase=unfold]) .memoryFrame{
  pointer-events:none;background-color:rgb(38 24 36 / clamp(0,calc(var(--focus) * 2 - .35),1))
 }
-.memoryFrame.focused img{object-fit:contain}
+.memoryFrame.focused img{object-fit:fill}
 [data-phase=detail] .memoryFrame video{pointer-events:auto}
 .memoryPlay{
  position:absolute;right:7%;bottom:7%;display:grid;place-items:center;
@@ -98,7 +98,7 @@ main:has(.memoryStage) footer button{pointer-events:auto}
 @keyframes memoryCrease{from{opacity:0} 68%{opacity:.9} to{opacity:1}}
 .memoryFrame.expanded{width:var(--full-size);height:var(--full-size)}
 .memoryFrame.expanded .memoryPlay{font-size:calc(var(--full-size)*.09)}
-.memoryGlobe,.memoryFrame,.memoryFrame img,.memoryFrame video{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}
+.memoryGlobe,.memoryFrame,.memoryFrame img,.memoryFrame canvas,.memoryFrame video{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}
 .memoryNeighbor{position:absolute;inset:0;pointer-events:none;background:#261824;overflow:hidden}
 .memoryNeighbor img{display:block;width:100%;height:100%;object-fit:contain}
 
@@ -142,3 +142,12 @@ main:has(.memoryStage) footer button{pointer-events:auto}
  width:auto;height:auto;clip-path:none;translate:-50% 0;padding:12px;
  background:#231550;color:white;border-radius:12px
 }
+@media(prefers-reduced-motion:no-preference){
+ .memoryFrame.chosen::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  box-shadow:inset 0 0 0 1.4vmin #fff9ed;
+  animation:memorySelect .145s ease-out both
+ }
+}
+@keyframes memorySelect{from{opacity:.9}to{opacity:0}}
+.memoryReel{position:absolute;inset:50% auto auto 50%;width:2px;height:2px;opacity:.001;pointer-events:none}

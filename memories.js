@@ -101,7 +101,7 @@ function memoriesScene(root, previous){
  firstMemoryTour=null;
  const grid=prepareMemoryGrid();
  const pool=[];
- let atlas=null,flightSpeed=0,tiles=null,paintFrame=0;
+ let atlas=null,tiles=null,paintFrame=0;
  // Bake rounded corners and play marks once, outside the gesture loop.
  function tileSheet(image){
   const grid=document.createElement('canvas'),side=image.naturalWidth/10;
@@ -109,16 +109,89 @@ function memoriesScene(root, previous){
   const pen=grid.getContext('2d');
   if(!pen||!pen.roundRect)return image;
   pen.beginPath();
-  frames.forEach((frame,i)=>pen.roundRect(i%10*side,Math.floor(i/10)*side,side,side,side*.06));
+  frames.forEach((frame,i)=>pen.roundRect(i%10*side,Math.floor(i/10)*side,side,side,side*.094));
   pen.clip();pen.drawImage(image,0,0);
+  pen.lineWidth=side*.018;pen.strokeStyle='#fff9e854';pen.stroke();
   frames.forEach((frame,i)=>{
    if(!frame.video)return;
-   const x=(i%10+.82)*side,y=(Math.floor(i/10)+.82)*side;
+   playMark(pen,i%10*side,Math.floor(i/10)*side,side)
+  });
+  return grid
+ }
+ function playMark(pen,left,top,side){
+  const x=left+.82*side,y=top+.82*side;
    pen.fillStyle='#0a0a17a6';pen.beginPath();pen.arc(x,y,.106*side,0,Math.PI*2);pen.fill();
    pen.fillStyle='white';pen.beginPath();pen.moveTo(x-.03*side,y-.05*side);
    pen.lineTo(x+.05*side,y);pen.lineTo(x-.03*side,y+.05*side);pen.fill()
+ }
+ // One silent 20 fps stream, six 256 px cells in video-ID order.
+ // The central 144 px square of each cell matches the crop on the globe.
+ const slots=frames.flatMap((frame,index)=>frame.video?[index]:[]);
+ const reel=document.createElement('video');
+ reel.muted=true;reel.loop=true;reel.playsInline=true;reel.preload='none';
+ const liveTiles=document.createElement('canvas');
+ liveTiles.width=432;liveTiles.height=288;
+ const liveInk=liveTiles.getContext('2d');
+ let liveTime=-1,livePending=false;
+ // Keep thumbnails moving during the short pause before drift resumes.
+ let previewCallback;
+ function onPreviewFrame(){
+  if(!alive||reel.paused)return;
+  if(driftTimer&&!points.size)requestPaint();
+  previewCallback=reel.requestVideoFrameCallback(onPreviewFrame)
+ }
+ if(reel.requestVideoFrameCallback){
+  reel.onplaying=()=>{
+   if(previewCallback)reel.cancelVideoFrameCallback(previewCallback);
+   previewCallback=reel.requestVideoFrameCallback(onPreviewFrame)
+  }
+ }
+ // Draw from one decoded frame even if several tiles use the same video.
+ const decoded=document.createElement('canvas');
+ decoded.width=768;decoded.height=512;
+ const decoder=decoded.getContext('2d');
+ function updateLiveTiles(){
+  if(!alive||reel.paused||reel.readyState<2||
+     Math.floor(liveTime*20)===Math.floor(reel.currentTime*20))return;
+  liveTime=reel.currentTime;
+  decoder.drawImage(reel,0,0);
+  const pen=liveInk;
+  pen.save();pen.beginPath();
+  slots.forEach((_,i)=>pen.roundRect(i%3*144,Math.floor(i/3)*144,144,144,13.5));
+  pen.clip();
+  slots.forEach((_,i)=>{
+   const x=i%3,y=Math.floor(i/3);
+   pen.drawImage(decoded,x*256+56,y*256+56,144,144,x*144,y*144,144,144)
   });
-  return grid
+  pen.lineWidth=2.6;pen.strokeStyle='#fff9e854';pen.stroke();
+  slots.forEach((_,i)=>playMark(pen,i%3*144,Math.floor(i/3)*144,144));
+  pen.restore()
+ }
+ function syncReel(){
+  const limited=navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType);
+  if(!alive||stage.dataset.phase!=='free'||document.hidden||reduced.matches||
+     limited||!atlas||!decoder||!liveInk?.roundRect){
+   reel.pause();return
+  }
+  if(!reel.src){
+   reel.className='memoryReel';reel.setAttribute('aria-hidden','true');
+   stage.prepend(reel);reel.src='memories/live-grid.mp4'
+  }
+  if(reel.paused&&!livePending){
+   livePending=true;
+   reel.play().catch(()=>{}).finally(()=>{livePending=false})
+  }
+ }
+ function freezePreview(tile){
+  const slot=slots.indexOf(tile.index);
+  if(slot<0||liveTime<0||!reel.videoWidth||reel.readyState<2)return false;
+  const card=document.createElement('canvas');
+  card.width=frames[tile.index].wide?256:144;
+  card.height=frames[tile.index].wide?144:256;
+  const left=slot%3*256+(256-card.width)/2,top=Math.floor(slot/3)*256+(256-card.height)/2;
+  card.getContext('2d').drawImage(decoded,left,top,card.width,card.height,0,0,card.width,card.height);
+  tile.full=card;tile.resumeAt=liveTime;
+  return true
  }
  function requestPaint(){
   if(!paintFrame)paintFrame=requestAnimationFrame(paint)
@@ -126,10 +199,6 @@ function memoriesScene(root, previous){
  const sheet=document.createElement('canvas');
  sheet.className='flightSheet';sheet.hidden=true;
  const ink=sheet.getContext('2d',{alpha:true});
- const soft=document.createElement('canvas');
- soft.width=240;soft.height=144;
- const softInk=soft.getContext('2d');
-
  root.innerHTML=`<div class="memoryStage" data-phase="${opening?'title':'free'}">
   <div class="memoryGlobe" role="region" aria-label="Фотографии на глобусе" tabindex="0"></div>
   <div class="tourMeter" aria-hidden="true"></div>
@@ -162,9 +231,17 @@ function memoriesScene(root, previous){
  });
  stage.append(choices);
  const meter=select('.tourMeter'),driftRate=.00016;
- let advance=null,tourPress=null;
+ let advance=null,tourPress=null,press=null;
+ function releasePress(){
+  if(!press)return;
+  press=null;requestPaint()
+ }
  let interrupted=false,pinch=null,ignorePinchClick=false;
- const home={x:.18,y:.14,zoom:1,focus:0};
+ const overview=.76;
+ const horizon=1.38;
+ const globeRadius=(w,h)=>Math.max(w,h)*.515;
+ const home={x:.18,y:.14,focus:0};
+ let wheelTimer;
  let camera={...home},size,raf,timer,driftTimer,selected=null,origin=null,video=null;
  let outgoing=null,detailGesture=null,strip=null,settling=false;
  let dragged=false,momentum={x:0,y:0},lastMove=0;
@@ -207,6 +284,7 @@ function memoriesScene(root, previous){
   }
   choices.hidden=value!=='free'||!atlas;
   stage.dataset.phase=value;
+  syncReel();
   header.hidden=!['title','unfold'].includes(value);
  }
  function measure(){
@@ -220,24 +298,13 @@ function memoriesScene(root, previous){
   stage.style.setProperty('--full-size',Math.max(w,h)+'px');
   if(gridReady||stage.dataset.phase!=='title')paint()
  }
- // Map a square onto its four projected corners, including perspective along both axes.
- function projectSquare([x,y],[rx,ry],[bx,by],[lx,ly],base){
-  const dx=rx-bx,dy=ry-by,ex=lx-bx,ey=ly-by;
-  const ux=x-rx+bx-lx,uy=y-ry+by-ly;
-  const det=dx*ey-ex*dy;
-  if(Math.abs(det)<.01)return 'scale(0)';
-  const g=(ux*ey-ex*uy)/det,h=(dx*uy-ux*dy)/det;
-  return `matrix3d(${(rx-x+g*rx)/base},${(ry-y+g*ry)/base},0,${g/base},
-    ${(lx-x+h*lx)/base},${(ly-y+h*ly)/base},0,${h/base},0,0,1,0,${x},${y},0,1)`
- }
  // Invert the free globe projection to pick a tile without querying layout per card.
  function pick(clientX,clientY){
   const rect=globe.getBoundingClientRect(),{w,h,base}=size;
   const x=clientX-rect.left-w/2,y=clientY-rect.top-h/2;
-  const radius=Math.max(w,h)*(.42+.139*camera.zoom);
-  const edge=Math.hypot(x,y)/radius;
-  if(edge>=.95)return null;
-  const unit=1.18*base*camera.zoom*Math.sqrt(1-edge*edge);
+  const radius=globeRadius(w,h),edge=Math.hypot(x,y)/radius;
+  if(edge>=Math.sin(horizon))return null;
+  const unit=1.18*base*overview*(edge?edge/Math.asin(edge):1);
   const u=camera.x+x/unit,col=Math.round(u),v=camera.y+y/unit-stagger(col);
   return tileAt(col,Math.round(v))
  }
@@ -247,63 +314,68 @@ function memoriesScene(root, previous){
   const {w,h,base}=size;
   if(!base)return;
   const focus=camera.focus;
-  const pitch=base*camera.zoom;
-  const gap=.035;
-  const detail=stage.dataset.phase==='detail'||!!pinch;
+  const pitch=base*overview;
+  const gap=.046,cell=1.18*pitch;
   const tour=stage.dataset.phase==='tour'||stage.dataset.phase==='unfold';
-  const cell=detail?pitch:mix(pitch,Math.max(w,h),focus);
-  // Radial projection of a rotating hemisphere. Both axes share one circular horizon.
-  const radius=Math.max(w,h)*(.42+.139*camera.zoom);
-  const bend=detail?1:1-focus;
-  function project(x,y){
-   const ratio=cell/radius*1.18;
-   const factor=mix(1,1.18/Math.sqrt(1+(x*x+y*y)*ratio*ratio),bend);
-   return [w/2+x*cell*factor,h/2+y*cell*factor]
-  }
+  // Spread centres by angle along the globe. Faces foreshorten continuously
+  // towards the horizon, then fade out before they could turn into slivers.
+  const radius=globeRadius(w,h);
   const flying=atlas&&ink;
   const grid=tiles||atlas,side=grid?.width/10;
-  const blur=smooth(clamp(flightSpeed*1.4,0,1));
   const scale=size.scale;
   const draw=!!flying&&focus<1;
   if(sheet.hidden===draw)sheet.hidden=!draw;
   if(draw){
+   if(!points.size)updateLiveTiles();
    ink.resetTransform();
    ink.clearRect(0,0,sheet.width,sheet.height)
   }
   const visible=new Set();
-  const extent=1+1.4*bend;
+  const pressure=press?clamp((performance.now()-press.start)/85,0,1):0;
+  const extent=horizon/Math.sin(horizon);
   const nx=focus===1?0:Math.ceil(w*.5*extent/cell+1);
   const ny=focus===1?0:Math.ceil(h*.5*extent/cell+1);
-  const half=.5-gap;
+  const span=1-2*gap;
   for(let col=Math.round(camera.x)-nx;col<=Math.round(camera.x)+nx;col++){
    const x=col-camera.x,centerRow=Math.round(camera.y-stagger(col));
    for(let row=centerRow-ny;row<=centerRow+ny;row++){
     const y=row+stagger(col)-camera.y;
-    const [cx,cy]=project(x,y);
+    const r2=x*x+y*y,angle=Math.sqrt(r2)*cell/radius;
+    if(angle>=horizon)continue;
+    const edge=Math.sin(angle),factor=angle?cell*edge/angle:cell;
+    const cx=w/2+x*factor,cy=h/2+y*factor;
     const margin=cell*.74;
     if(cx < -margin||cx>w+margin||cy < -margin||cy>h+margin)continue;
-    const edge=Math.hypot(cx-w/2,cy-h/2)/radius;
     const id=selected||!flying?key(col,row):null;
-    const active=id===outgoing?.id?outgoing:selected,current=!!active&&id===active.id;
-    if(!current&&(edge>=.95||focus===1))continue;
-    const fade=1-smooth(clamp((edge-.77)/.18,0,1));
-    const opacity=(1-focus)*fade*(1-.25*edge**2);
+    const active=outgoing||selected,current=!!active&&id===active.id;
+    if(!current&&focus===1)continue;
+    const fade=1-smooth(clamp((angle-.91)/(horizon-.91),0,1));
+    const opacity=(1-focus)*fade*(1-.34*edge**2);
+    // One local tangent for both the canvas tile and the opening photo.
+    const slope=r2?(cell*Math.cos(angle)-factor)/r2:0;
+    const vx=(factor+x*x*slope)*span,wy=(factor+y*y*slope)*span;
+    const vy=x*y*slope*span,wx=vy;
     if(flying&&!(current&&focus>0)){
-     // Approximate the local tangent with two projected axes on a single surface.
-     const [left,top]=project(x-half,y-half),[right,bottom]=project(x+half,y+half);
-     const [ax,ay]=project(x+half,y-half),[bx,by]=project(x-half,y+half);
-     const vx=(right-left+ax-bx)/2,vy=(bottom-top+ay-by)/2;
-     const wx=right-left-vx,wy=bottom-top-vy;
+     const pressed=press&&press.x===col&&press.y===row+stagger(col);
      ink.setTransform(vx*scale,vy*scale,wx*scale,wy*scale,(cx-(vx+wx)/2)*scale,(cy-(vy+wy)/2)*scale);
+     if(pressed){
+      const inset=.039*(1-(1-pressure)**3);
+      ink.translate(inset,inset);ink.scale(1-2*inset,1-2*inset)
+     }
      const index=((col+row*8)%frames.length+frames.length)%frames.length;
      const sx=index%10,sy=Math.floor(index/10);
-     if(blur<1){
-      ink.globalAlpha=opacity;
-      ink.drawImage(grid,sx*side+1,sy*side+1,side-2,side-2,0,0,1,1)
-     }
-     if(blur){
-      ink.globalAlpha=opacity*blur;
-      ink.drawImage(soft,sx*24+1,sy*24+1,22,22,0,0,1,1)
+     ink.globalAlpha=opacity;
+     const slot=liveTime>=0&&frames[index].video?slots.indexOf(index):-1;
+     if(slot>=0)ink.drawImage(liveTiles,slot%3*144+1,Math.floor(slot/3)*144+1,142,142,0,0,1,1);
+     else ink.drawImage(grid,sx*side+1,sy*side+1,side-2,side-2,0,0,1,1);
+     if(pressed){
+      ink.globalAlpha=opacity*pressure*.84;
+      ink.strokeStyle='#fff9ed';ink.lineWidth=.024;
+      ink.beginPath();
+      if(ink.roundRect)ink.roundRect(.012,.012,.976,.976,.065);
+      else ink.rect(.012,.012,.976,.976);
+      ink.stroke();
+      if(pressure<1)requestPaint()
      }
      continue
     }
@@ -314,24 +386,18 @@ function memoriesScene(root, previous){
     // Give the compositor a screen-sized surface, including during the approach.
     const expanded=current&&focus>0;
     el.classList.toggle('expanded',expanded);
+    el.classList.toggle('chosen',expanded&&!!active.chosen&&focus<.75&&!!origin);
     el.style.translate=expanded&&camera.lift?'0 '+camera.lift+'px':'';
     if(expanded&&focus===1){
+     active.chosen=false;
      el.style.transform='none';
      el.style.left=(w-Math.max(w,h))/2+'px';
      el.style.top=(h-Math.max(w,h))/2+'px'
-    }else if(expanded&&detail){
-     // Move the card centre independently of its growth, including edge tiles.
-     const side=Math.max(w,h);
-     const [left,top]=project(x-half,y-half),[right,bottom]=project(x+half,y+half);
-     const [ax,ay]=project(x+half,y-half),[bx,by]=project(x-half,y+half);
-     const a=mix((right-left+ax-bx)/2,side,focus),b=(bottom-top+ay-by)/2*(1-focus);
-     const c=(right-left-ax+bx)/2*(1-focus),d=mix((bottom-top-ay+by)/2,side,focus);
+    }else{
+     const side=expanded?Math.max(w,h):base,k=expanded?focus:0;
+     const a=mix(vx,side,k),b=vy*(1-k),c=wx*(1-k),d=mix(wy,side,k);
      el.style.left=el.style.top='';
      el.style.transform='matrix('+[a/side,b/side,c/side,d/side,cx-(a+c)/2,cy-(b+d)/2].join(',')+')'
-    }else{
-     el.style.left=el.style.top='';
-     el.style.transform=projectSquare(project(x-half,y-half),project(x+half,y-half),
-       project(x+half,y+half),project(x-half,y+half),expanded?Math.max(w,h):base)
     }
     if(expanded&&active.full){
      const img=active.full;
@@ -339,11 +405,14 @@ function memoriesScene(root, previous){
       if(el.classList.contains('focused'))el.firstElementChild.remove();
       el.prepend(img);el.classList.add('focused')
      }
-     const ratio=img.naturalWidth/img.naturalHeight||1;
+     const ratio=frames[active.index].ratio;
      const fitWidth=Math.min(w,h*ratio)/Math.max(w,h);
      const coverWidth=Math.max(1,ratio);
      const dragging=!!camera.lift;
-     const width=mix(coverWidth,fitWidth,dragging?smooth(Math.min(1,focus/.48)):focus);
+     // Interpolate the visible media size, not two multipliers that overshoot together.
+     const startWidth=cell*span/Math.max(w,h);
+     const crop=dragging?smooth(Math.min(1,focus/.48)):focus;
+     const width=mix(coverWidth*startWidth,fitWidth,crop)/mix(startWidth,1,crop);
      // As the finger pulls the photo away, trim the letterbox to the media itself.
      if(dragging){
       const trim=50*smooth(Math.min(1,(1-focus)*8));
@@ -375,11 +444,11 @@ function memoriesScene(root, previous){
  }
  function animate(target,duration,done,flight=false,rollOut=false){
   cancelAnimationFrame(raf);
-  flightSpeed=0;
+
   if(reduced.matches){camera=target;paint();done?.();return}
   const from=camera,start=performance.now();
   const intro=stage.dataset.phase==='unfold';
-  const ease=t=>t*t*t*(10+t*(-15+6*t));
+  const ease=smooth;
   const dx=target.x-from.x,dy=target.y-from.y;
   const arc=flight?(Math.random()-.5)*.23:0;
   let elapsed=0,last=start;
@@ -390,19 +459,18 @@ function memoriesScene(root, previous){
    if(intro&&t<.12){raf=requestAnimationFrame(tick);return}
    if(flight){
     // Retreat and lateral movement share one clock. Curve away before reaching the grid.
-    const u=clamp((t-(intro ? .12 : .035))/(intro ? .70 : .80),0,1);
+    const u=clamp((t-(intro ? .12 : .14))/(intro ? .71 : .72),0,1);
     const travel=ease(u),speed=Math.sin(Math.PI*travel);
     const retreat=from.focus*(1-smooth(Math.min(1,t/.30)));
     const arrival=smooth(clamp((t-.665)/.335,0,1));
     camera={x:from.x+dx*travel-dy*arc*speed,y:from.y+dy*travel+dx*arc*speed,
-     zoom:mix(from.zoom,target.zoom,smooth(t))-.19*speed,focus:retreat+arrival};
+     focus:retreat+arrival};
     if(!retreat)outgoing=null;
 
-    flightSpeed=speed
    }else{
     const travel=rollOut?smooth(t):1-(1-t)**3*(1+2*t);
     camera={x:mix(from.x,target.x,travel),y:mix(from.y,target.y,travel),
-     zoom:mix(from.zoom,target.zoom,travel),lift:(from.lift||0)*(1-travel),focus:mix(from.focus,target.focus,travel)}
+     lift:(from.lift||0)*(1-travel),focus:mix(from.focus,target.focus,travel)}
    }
    if(t===1)camera=target;
    // Ramp up to the globe's cruising speed while the camera pulls back.
@@ -461,7 +529,7 @@ function memoriesScene(root, previous){
   }
  }
  function drift(rolling=false){
-  cancelAnimationFrame(raf);
+  driftTimer=0;cancelAnimationFrame(raf);
   let last=performance.now();
   const start=last;
   function tick(now){
@@ -479,9 +547,10 @@ function memoriesScene(root, previous){
   if(rolling)drift(true);else driftTimer=setTimeout(drift,850);
  }
  function manual(rolling=false){
+  clearTimeout(wheelTimer);pinch=null;
   clearTimeout(timer);clearTimeout(driftTimer);cancelAnimationFrame(raf);stopVideo();paper?.remove();
-  resetStrip();neighbors.clear();previews.clear();outgoing=null;detailGesture=null;queued=null;
-  flightSpeed=0;camera.focus=0;camera.lift=0;selected=null;origin=null;
+  press=null;resetStrip();neighbors.clear();previews.clear();outgoing=null;detailGesture=null;queued=null;
+  camera.focus=0;camera.lift=0;selected=null;origin=null;
   setPhase('free');paint();resumeAfterIdle(rolling);
   if(!globe.classList.contains('sharpGrid'))loadSharpGrid();
   if(!lightConnection()&&!document.hidden)closing.prepareGreeting()
@@ -522,18 +591,62 @@ function memoriesScene(root, previous){
   const ready=image.decode().then(()=>image).catch(()=>null);
   return {index,ready,clip:frame.video?playback(frame):null}
  }
+ // Decode a cheap, uncropped stand-in in parallel with the original. Both use
+ // the same intrinsic aspect ratio so a late decode only changes sharpness.
+ function previewTile(tile){
+  if(tile.full||tile.preview||freezePreview(tile))return;
+  const frame=frames[tile.index],preview=previews.get(tile.index)||new Image();
+  if(!preview.src){preview.alt='';preview.src=source(frame,'-small.webp')}
+  tile.preview=preview;
+  if(atlas&&!preview.naturalWidth){
+   const card=document.createElement('canvas'),ratio=frame.ratio;
+   card.width=Math.round(160*Math.max(1,ratio));
+   card.height=Math.round(160*Math.max(1,1/ratio));
+   const ctx=card.getContext('2d');
+   ctx.drawImage(atlas,tile.index%10*160,Math.floor(tile.index/10)*160,160,160,
+    (card.width-160)/2,(card.height-160)/2,160,160);
+   tile.full=card
+  }else if(preview.naturalWidth)tile.full=preview;
+  preview.decode().then(()=>{
+   if(!alive||(tile!==selected&&pinch?.tile!==tile)||tile.full instanceof HTMLImageElement)return;
+   tile.full=preview;requestPaint()
+  }).catch(()=>{})
+ }
  function approach(tile,automatic,arrived,prepared){
   outgoing=automatic&&camera.focus?selected:null;
   selected=tile;
   const intro=stage.dataset.phase==='unfold';
-  if(!automatic)foley.buzz(7);
+  if(!automatic){
+   foley.buzz(7);
+   if(!reduced.matches)foley.play('photoSelect')
+  }
   const media=prepared||(queued?.index===tile.index?queued:prepareFrame(tile.index));
-  if(!automatic)warmNeighbors();
+  if(!automatic){
+   previewTile(tile);
+   if(media.clip&&tile.resumeAt!=null){
+    const clip=media.clip;
+    const seek=()=>{
+     if(alive&&selected===tile&&clip.duration>0)clip.currentTime=Math.min(tile.resumeAt,clip.duration-.05)
+    };
+    if(clip.readyState>=1)seek();
+    else clip.addEventListener('loadedmetadata',seek,{once:true});
+    clip.loop=true;
+    clip.addEventListener('error',()=>{
+     if(alive&&selected===tile&&clip.error){
+      tile.resumeAt=null;
+      media.ready.then(image=>{
+       if(alive&&selected===tile&&image){tile.full=image;requestPaint()}
+      })
+     }
+    },{once:true})
+   }
+   warmNeighbors()
+  }
   queued=null;
   media.ready.then(image=>{
-   if(alive&&selected===tile&&image){tile.full=image;paint()}
+   if(alive&&selected===tile&&image&&tile.resumeAt==null){tile.full=image;requestPaint()}
   });
-  animate({x:tile.x,y:tile.y,zoom:automatic?1:camera.zoom,focus:1},automatic?(intro?2440:1750+Math.random()*320):prepared?Math.max(100,320*(1-camera.focus)):390,()=>{
+  animate({x:tile.x,y:tile.y,focus:1},automatic?(intro?2440:1750+Math.random()*320):prepared?Math.max(100,320*(1-camera.focus)):390,()=>{
    if(intro)setPhase('tour');
 
    const el=mounted.get(tile.id);
@@ -554,7 +667,7 @@ function memoriesScene(root, previous){
    if(!stops.length){if(alive)manual(true);return}
    const index=stops.shift();
    const angle=Math.random()*Math.PI*2;
-   const distance=stage.dataset.phase==='unfold'?14:18;
+   const distance=stage.dataset.phase==='unfold'?4.8:5.5;
    const y=camera.y+Math.sin(angle)*distance,x=camera.x+Math.cos(angle)*distance;
    // Search adjacent rows too, so a repeated frame never adds a 30-column jump.
    let tile,best=Infinity;
@@ -562,7 +675,7 @@ function memoriesScene(root, previous){
     const col=Math.round(x);
     const offset=(index-tileAt(col,row).index+frames.length)%frames.length;
     const candidate=tileAt(col+(offset>frames.length/2?offset-frames.length:offset),row);
-    const cost=(candidate.x-x)**2+(candidate.y-y)**2;
+    const cost=(candidate.x-x)**2+(candidate.y-y)**2+.26*((candidate.x-camera.x)**2+(candidate.y-camera.y)**2);
     if(cost<best){best=cost;tile=candidate}
    }
    approach(tile,true,()=>{
@@ -605,14 +718,12 @@ function memoriesScene(root, previous){
  }
  function openFrame(tile){
   if(stage.dataset.phase==='detail'){closeDetail();return}
+  tile.chosen=true;
   cancelAnimationFrame(raf);clearTimeout(timer);clearTimeout(driftTimer);origin={...camera};setPhase('detail');
   approach(tile,false)
  }
- function changeZoom(factor){
-  camera.zoom=clamp(camera.zoom*factor,.76,2.46);requestPaint()
- }
  function rotate(dx,dy,immediate=false){
-  const sensitivity=1/(1.18*size.base*camera.zoom);
+  const sensitivity=1/(1.18*size.base*overview);
   camera.x-=dx*sensitivity;camera.y-=dy*sensitivity;
   if(immediate)paint();else requestPaint()
  }
@@ -651,24 +762,36 @@ function memoriesScene(root, previous){
  }
  function updatePinch(){
   const [a,b]=points.values();
-  const {start,tile,distance}=pinch;
-  const ratio=pinch.ratio=Math.hypot(a.x-b.x,a.y-b.y)/distance;
-  camera.zoom=clamp(start.zoom*ratio,.76,2.46);
-  if(tile){
-   const offset=start.zoom/camera.zoom*(1-smooth(clamp((ratio-1.1)/.45,0,1)));
-   camera.x=mix(tile.x,start.x,offset);
-   camera.y=mix(tile.y,start.y,offset);
-   if(ratio>1.25&&!pinch.media){
-    const gesture=pinch;
-    gesture.media=prepareFrame(tile.index);
-    gesture.media.ready.then(image=>{
-     if(alive&&pinch===gesture&&image){tile.full=image;paint()}
-    })
-   }
-   camera.focus=.94*smooth(clamp((ratio-1.55)/1.3,0,1));
-   selected=camera.focus?tile:null
+  previewPinch(Math.hypot(a.x-b.x,a.y-b.y)/pinch.distance)
+ }
+ function previewPinch(ratio){
+  const {start,tile}=pinch;
+  if(!tile)return;
+  pinch.ratio=ratio;
+  const progress=smooth(clamp((ratio-1)/1.16,0,1));
+  if(progress>0&&!pinch.media){
+   const gesture=pinch;
+   previewTile(tile);
+   gesture.media=prepareFrame(tile.index);
+   gesture.media.ready.then(image=>{
+    if(alive&&pinch===gesture&&image&&tile.resumeAt==null){tile.full=image;requestPaint()}
+   })
   }
+  camera.x=mix(start.x,tile.x,progress);
+  camera.y=mix(start.y,tile.y,progress);
+  camera.focus=progress;
+  selected=progress?tile:null;
   requestPaint()
+ }
+ function snapPinch(cancelled=false){
+  clearTimeout(wheelTimer);
+  const {tile,start,media}=pinch;
+  pinch=null;
+  if(!cancelled&&tile&&camera.focus>=.5){
+   origin=start;setPhase('detail');approach(tile,false,null,media)
+  }else if(camera.focus){
+   setPhase('detail');animate(start,150+camera.focus*130,manual)
+  }else manual()
  }
  function resetStrip(){
   strip?.el.remove();strip=null;settling=false;
@@ -748,7 +871,7 @@ function memoriesScene(root, previous){
    tile.full=tile.full||image;selected=tile;warmNeighbors();
    // Return to the same globe scale and framing after browsing neighbours.
    origin={...origin,x:origin.x+tile.x-camera.x,y:origin.y+tile.y-camera.y};
-   camera={x:tile.x,y:tile.y,focus:1,zoom:camera.zoom};
+   camera={x:tile.x,y:tile.y,focus:1};
    paint();
    if(media.clip){
     startClip(media.clip,mounted.get(tile.id));
@@ -794,7 +917,6 @@ function memoriesScene(root, previous){
    const [a,b]=points.values();
    const progress=clamp((1-Math.hypot(a.x-b.x,a.y-b.y)/g.distance)*1.3,0,.98);
    camera.focus=1-progress;
-   camera.zoom=mix(g.start.zoom,origin.zoom,progress);
    camera.x=mix(g.start.x,origin.x,progress**3);
    camera.y=mix(g.start.y,origin.y,progress**3);
    requestPaint();return
@@ -815,7 +937,7 @@ function memoriesScene(root, previous){
   const g=detailGesture;detailGesture=null;
   if(performance.now()-g.time>80)g.vx=g.vy=0;
   if(g.distance){
-   if(!cancelled&&camera.focus<.73)closeDetail();
+   if(!cancelled&&camera.focus<.5)closeDetail();
    else animate(g.start,190)
   }else if(g.axis==='y'){
    const distance=Math.abs(g.dy);
@@ -853,6 +975,7 @@ function memoriesScene(root, previous){
  }
  globe.addEventListener('pointerdown',e=>{
   if(e.button!==0||points.size>=2)return;
+  if(pinch&&!points.size){snapPinch();return}
   if(tourPress)takeOver();
   if(stage.dataset.phase==='tour'){
    tourPress={pointerId:e.pointerId,clientX:e.clientX,clientY:e.clientY,advance};
@@ -866,7 +989,11 @@ function memoriesScene(root, previous){
   points.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(interrupted)manual();
   else{clearTimeout(driftTimer);cancelAnimationFrame(raf)}
-  if(points.size===2)beginPinch()
+  if(points.size===2){releasePress();beginPinch()}
+  else if(!interrupted&&!reduced.matches&&atlas){
+   const tile=pick(e.clientX,e.clientY);
+   if(tile){press={...tile,start:performance.now()};requestPaint()}
+  }
  });
  globe.addEventListener('pointermove',e=>{
   if(tourPress?.pointerId===e.pointerId){
@@ -878,7 +1005,7 @@ function memoriesScene(root, previous){
   if(detailGesture){detailMove(e);return}
   const x=e.clientX,y=e.clientY,dx=x-before.x,dy=y-before.y;
   if(!dragged&&Math.hypot(dx,dy)<5)return;
-  dragged=true;
+  releasePress();dragged=true;
   for(const id of points.keys())if(!globe.hasPointerCapture(id))globe.setPointerCapture(id);
   if(points.size===2){
    points.set(e.pointerId,{x,y});
@@ -899,16 +1026,9 @@ function memoriesScene(root, previous){
    return
   }
   if(!points.delete(e.pointerId)||points.size)return;
+  releasePress();
   if(detailGesture){detailEnd(false);return}
-  if(pinch){
-   const {tile,start,ratio,media}=pinch;
-   pinch=null;
-   if(tile&&ratio>=1.55){
-    origin=start;setPhase('detail');
-    approach(tile,false,null,media)
-   }else resumeAfterIdle();
-   return
-  }
+  if(pinch){snapPinch();return}
   if(!dragged||!coast())resumeAfterIdle();
  });
  for(const type of ['pointercancel','lostpointercapture','pointerleave'])globe.addEventListener(type,e=>{
@@ -916,17 +1036,26 @@ function memoriesScene(root, previous){
   if(type==='lostpointercapture'&&e.target!==globe)return;
   if(type==='pointerleave'&&globe.hasPointerCapture(e.pointerId))return;
   if(!points.delete(e.pointerId))return;
+  releasePress();
   if(detailGesture){points.clear();detailEnd(true);return}
-  if(pinch){camera=pinch.start;pinch=null;points.clear();manual()}
+  if(pinch){points.clear();snapPinch(true)}
   else if(!points.size)resumeAfterIdle()
  });
  globe.addEventListener('wheel',e=>{
-  e.preventDefault();if(origin||pinch)return;
-  if(stage.dataset.phase!=='free')manual();
-  cancelAnimationFrame(raf);resumeAfterIdle();
+  e.preventDefault();if(points.size)return;
   const unit=e.deltaMode===1?16:e.deltaMode===2?size.h:1;
-  if(e.ctrlKey||e.metaKey)changeZoom(Math.exp(-e.deltaY*unit*.003));
-  else rotate(-e.deltaX*unit,-e.deltaY*unit)
+  const zoom=e.ctrlKey||e.metaKey;
+  if(stage.dataset.phase==='detail'){
+   if(zoom&&e.deltaY>0&&origin&&camera.focus===1)closeDetail();
+   return
+  }
+  if(stage.dataset.phase!=='free')manual();
+  cancelAnimationFrame(raf);clearTimeout(driftTimer);
+  if(zoom){
+   pinch??={start:{...camera},tile:pick(e.clientX,e.clientY),ratio:1};
+   previewPinch(clamp(pinch.ratio*Math.exp(-e.deltaY*unit*.006),1,2.16));
+   clearTimeout(wheelTimer);wheelTimer=setTimeout(snapPinch,120)
+  }else if(!pinch){rotate(-e.deltaX*unit,-e.deltaY*unit);resumeAfterIdle()}
  },{passive:false});
  stage.addEventListener('keydown',e=>{
   if(choices.contains(e.target)){e.stopPropagation();return}
@@ -948,7 +1077,7 @@ function memoriesScene(root, previous){
  });
  const visibility=()=>{
   if(document.hidden){tourPress=null;pinch=null;points.clear();manual()}
-  else resumeAfterIdle()
+  else {syncReel();resumeAfterIdle()}
  };
  const resize=new ResizeObserver(measure);
  let paper=previous;
@@ -981,29 +1110,28 @@ function memoriesScene(root, previous){
  grid.then(image=>{
   if(!alive)return;
   gridReady=Boolean(image);
-  if(image&&ink&&softInk){
+  if(image&&ink){
    atlas=image;tiles=tileSheet(image);
-   softInk.imageSmoothingQuality='high';
-   softInk.drawImage(image,0,0,soft.width,soft.height);
    ink.drawImage(image,0,0,1,1)
   }
   if(gridReady)globe.classList.add('hasGrid');
   if(stage.dataset.phase==='title'&&atlas){
-   camera={x:-4,y:2,zoom:.66,focus:0};
+   camera={x:-4,y:2,focus:0};
    paint();
 
   }
-  if(stage.dataset.phase!=='title'){choices.hidden=stage.dataset.phase!=='free'||!atlas;paint();return}
+  if(stage.dataset.phase!=='title'){syncReel();choices.hidden=stage.dataset.phase!=='free'||!atlas;paint();return}
   if(!opening){manual();return}
   if(initialStops?.length)queued=prepareFrame(initialStops[0]);
   timer=setTimeout(()=>{
    paper?.remove();
    setPhase('unfold');
-   camera={x:-4,y:2,zoom:.66,focus:0};
+   camera={x:-4,y:2,focus:0};
    tour()
   },Math.max(0,lead-performance.now()+started))
  });
  document.addEventListener('visibilitychange',visibility);
+ reduced.addEventListener('change',syncReel);
  return {
   skip(){
    if(advance){advance();return true}
@@ -1012,9 +1140,12 @@ function memoriesScene(root, previous){
   },
   step(){if(origin){closeDetail();return true}return false},
   destroy(){
-   cancelAnimationFrame(paintFrame);resetStrip();alive=false;queued=null;releaseMemories();
+   clearTimeout(wheelTimer);cancelAnimationFrame(paintFrame);resetStrip();alive=false;queued=null;releaseMemories();
    clearTimeout(timer);clearTimeout(driftTimer);cancelAnimationFrame(raf);stopVideo();resize.disconnect();
-   sheet.width=soft.width=1;
+   reduced.removeEventListener('change',syncReel);
+   if(previewCallback)reel.cancelVideoFrameCallback(previewCallback);
+   reel.onplaying=null;reel.pause();reel.remove();reel.removeAttribute('src');reel.load();
+   decoded.width=liveTiles.width=sheet.width=1;
    if(tiles instanceof HTMLCanvasElement)tiles.width=1;
    tiles=atlas=advance=null;
    document.removeEventListener('visibilitychange',visibility)

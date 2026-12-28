@@ -405,6 +405,10 @@ const foley=(()=>{
    paper('card')
   }else if(kind==='win'){
    paper('pop')
+  }else if(kind==='photoSelect'){
+   // One small tactile click on selection, independent of the music gain.
+   note('sine',0,.073,540,184,.074,.003);
+   note('noise',0,.035,1850,640,.048,.002)
   }else if(kind==='heartFlight'){
    // The camera crosses the middle sheets about 820 ms after takeoff.
    mix(1.02);
