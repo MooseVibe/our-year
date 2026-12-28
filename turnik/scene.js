@@ -4,7 +4,16 @@ const ink='#391e3c',cream='#fff3ce',coral='#fa433b',gold='#ffbe25',pine='#11494d
 const pi=Math.PI, sin=Math.sin, cos=Math.cos, clamp=x=>Math.max(0,Math.min(1,x)), mix=(a,b,t)=>a+(b-a)*t;
 function local(x,y,ang,sx,sy,fn){c.save();c.translate(x,y);c.rotate(ang);c.scale(sx,sy);fn();c.restore()}
 function paint(path,f,s,w){if(f){c.fillStyle=f;c.fill(path)}if(s){c.strokeStyle=s;c.lineWidth=w;c.stroke(path)}}
-function path(p,f,s,w=3){paint(new Path2D(p),f,s,w)}
+// Reuse fixed outlines per scene. Animated paths must not grow the cache indefinitely.
+const outlines=new Map();
+function path(p,f,s,w=3){
+ let shape=outlines.get(p);
+ if(!shape){
+  shape=new Path2D(p);
+  if(outlines.size<384)outlines.set(p,shape)
+ }
+ paint(shape,f,s,w)
+}
 function oval(x,y,a,b,f,s,w=2,r=0){let p=new Path2D;p.ellipse(x,y,a,b,r,0,2*pi);paint(p,f,s,w)}
 function line(col,w,...v){let p=new Path2D;p.moveTo(v[0],v[1]);for(let j=2;j<v.length;j+=2)p.lineTo(v[j],v[j+1]);paint(p,null,col,w)}
 function face(g,skin,smile,effort,kiss,blink,counting=false,short=false,pout=0,drawMouth=null){
@@ -80,7 +89,7 @@ function resize(){
  art.width=W*ratio;art.height=H*ratio;
  const g=$('#grain'),ctx=g.getContext('2d');g.width=W;g.height=H;
  let im=ctx.createImageData(W,H);seed=7;
- for(let i=0;i<im.data.length;i+=4){im.data.fill(random()*255,i,i+3);im.data[i+3]=150}
+ for(let i=0;i<im.data.length;i+=4){const value=Math.floor(random()*255);im.data[i]=im.data[i+1]=im.data[i+2]=value;im.data[i+3]=150}
  ctx.putImageData(im,0,0);
  for(let j=0;j<650;j++){
  let x=random()*W,y=random()*H;ctx.fillStyle=random()<.5?'#fff5':'#0004';ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+random()*5,y+random()*2);ctx.lineTo(x+2,y-1);ctx.fill()
@@ -253,7 +262,8 @@ function caption(html,style=''){
 }
 let lastFrame=-Infinity;
 function draw(now=performance.now()){
- if(now-lastFrame<24){frame=requestAnimationFrame(draw);return}
+ // Preserve the original pointer response across different refresh rates.
+ const follow=1-Math.pow(.91,Number.isFinite(lastFrame)?Math.max(0,now-lastFrame)*.03:1);
  lastFrame=now;
  // Keep all poses on the same timeline. Speed up travel, leave the kiss intact.
  const seconds=Math.max(0,(now-start)/1000);
@@ -320,7 +330,7 @@ function draw(now=performance.now()){
  }
  let my=mix(435,418,mg)-m*101+jump-8*Math.abs(mw);
  let gy=mix(mix(458,472,sit),408,gg)-g*92-7*Math.abs(gw)+eff*(1-gg)*(9+6*sin(t*11));
- px+=(tx-px)*.09;py+=(ty-py)*.09;
+ px+=(tx-px)*follow;py+=(ty-py)*follow;
  const drift=rm.matches?0:px*18+sin(time*.74)*7;
  c.setTransform(scale,0,0,scale,art.width/2,art.height/2);
  c.lineCap=c.lineJoin='round';

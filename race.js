@@ -281,11 +281,10 @@ function makeScore(days=false){
   frame=f<1?requestAnimationFrame(tick):0;
   if(days&&f===1)idle(now)
  }
- let lastIdlePaint=0;
  function idle(now){
   if(rm.matches||page!==4){frame=0;return}
   const time=stops[1]+(now-origin-duration)/1000;
-  if(now-lastIdlePaint>=32){lastIdlePaint=now;lanes.forEach((lane,i)=>dayFace(lane,i,time))}
+  lanes.forEach((lane,i)=>dayFace(lane,i,time))
   frame=requestAnimationFrame(idle)
  }
  function stop(){

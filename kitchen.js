@@ -128,9 +128,10 @@ function animateKitchen(scene,button){
   canvas.height=Math.max(1,Math.round(canvas.clientHeight*ratio));
   draw(Math.max(0,elapsed))
  }
+ const pen=paperPen(canvas.getContext("2d"));
  function draw(t){
   for(const animation of titleAnimations)animation.currentTime=t*1000;
-  paintKitchen(canvas,t);
+  paintKitchen(canvas,t,pen);
   const audible=t>=focusAt&&t<10.52;
   foley.sceneSound(audible&&!track.paused&&track.readyState>=2&&!document.hidden);
   const focus=Math.min(1,Math.max(0,(t-focusAt)/.65));
@@ -139,7 +140,6 @@ function animateKitchen(scene,button){
   button.disabled=t<ready;
   scene.classList.toggle('sceneReady',!button.disabled)
  }
- let lastPaint=-Infinity;
  function tick(now){
   start??=now;
   const wallClock=(now-start)/1000;
@@ -148,7 +148,7 @@ function animateKitchen(scene,button){
   elapsed=Math.min(ready,Math.max(elapsed,time));
   if(elapsed<ready)frame=requestAnimationFrame(tick);
   if(!audioStarted&&now===start)playSound(0);
-  if(elapsed>=ready||now-lastPaint>=28){lastPaint=now;draw(Math.max(0,elapsed))}
+  draw(Math.max(0,elapsed))
  }
  function visibility(){
   cancelAnimationFrame(frame);
@@ -206,11 +206,11 @@ function animateKitchen(scene,button){
  }}
 }
 
-function paintKitchen(canvas,elapsed){
+function paintKitchen(canvas,elapsed,pen){
  const t=Math.max(0,elapsed-actionOffset);
  const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
  const {draw,release,exhale,reach,dodge}=kitchenBeats;
- const {path,oval,line,local,face,mix,clamp}=paperPen(c);
+ const {path,oval,line,local,face,mix,clamp}=pen;
  const ink='#1c1827';
  function ease(a,b){
   const q=clamp((t-a)/(b-a));

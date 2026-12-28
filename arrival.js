@@ -130,13 +130,7 @@ function arrivalHall(host,poster){
   cue.hidden=close||t<5.25;
   draw(t);
   zoom.hidden=t<3&&!close;
-  if(!rm.matches&&!close)frame=requestAnimationFrame(t<5.8?paint:idle)
- }
- let last=0;
- function idle(now){
-  if(stopped||close)return;
-  if(now-last<40){frame=requestAnimationFrame(idle);return}
-  last=now;paint(now)
+  if(!rm.matches&&!close)frame=requestAnimationFrame(paint)
  }
  function resize(){
   const d=Math.min(2,devicePixelRatio);

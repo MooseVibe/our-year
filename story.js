@@ -47,12 +47,12 @@ function flight(x,y,r,a){
 const colors=[['#392183','#201042'],['#8365ff','#4421ac'],['#cf81f9','#902ecc'],['#ff80bb','#f3226c'],['#ff584a','#de1833'],['#ffa328','#ff5523'],['#ffe776','#ffae24']];
 const ease=x=>x*x*(3-2*x);
 // The inner sheets lead the two beats. Outer sheets follow like a ripple.
-let beatFrame=0,lastPaint=-100,backdrop;
-function heartbeat(now){
+let beatFrame=0,backdrop;
+function heartbeat(){
  beatFrame=0;
  if(rm.matches||document.hidden||page!==3||pos!==0)return;
- if((score.fold>0&&score.fold<1)||now-lastPaint<30)beatFrame=requestAnimationFrame(heartbeat);
- else{draw(0);lastPaint=now}
+ if(score.fold>0&&score.fold<1)beatFrame=requestAnimationFrame(heartbeat);
+ else draw(0)
 
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&page===3&&!pos)draw(0)});

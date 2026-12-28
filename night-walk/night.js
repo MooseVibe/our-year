@@ -3,7 +3,7 @@ const embedded=!!story;
 const listeners=new AbortController(),events={signal:listeners.signal};
 let disposed=false,delayTimer,started=false;
 const $=s=>root.querySelector(s),mapCanvas=$('#map'),trip=$('#trip'),stage=$('.stage');
-let c,scale,W,H,seed=17,route,finish,raf;
+let c,scale,W,H,seed=17,route,routeLength,routeDots,finish,raf;
 const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
 function at(x,y,r,draw){c.save();c.translate(x,y);c.rotate(r);draw();c.restore()}
 function rect(x,y,w,h,color,r=0){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=color;c.fill()}
@@ -30,6 +30,9 @@ function resize(){
  const X=-159-spread;
  const road=`M${-W-40} -167 L${X-20} -186 Q${X+34} -201 ${X+25} -150 L${X-13} 15 C${X-24} 65 ${X+29} 84 ${X+8} 139 L${X-2} 165 Q${X-18} 197 ${X+18} 211 L-65 260 Q-39 279 -8 269 L${finish-37} 225 Q${finish-19} 219 ${finish} 237`;
  route=document.createElementNS('http://www.w3.org/2000/svg','path');route.setAttribute('d',road);
+ // The marker positions only change when the road is resized.
+ routeLength=route.getTotalLength();routeDots=[];
+ for(let i=0;i<routeLength-25;i+=12)routeDots.push(route.getPointAtLength(i));
  // A few park edges and quiet side streets, with a single bridge upstream.
  const streets=[
   'M41 -352 L16 -211',
@@ -168,7 +171,7 @@ const typingAt=1.97,meetingDelay=1.12,pullBack=parseFloat(getComputedStyle(stage
 const continueTap=$('#continue');
 function draw(t){
  setup(trip);c.clearRect(-W,-H,W*2,H*2);
- const length=route.getTotalLength(),start=75,end=length-117;
+ const length=routeLength,start=75,end=length-117;
  const f=clamp(t/2.82);
  const progress=1-(1-f)**1.87;
  const s=start+(end-start)*progress;
@@ -183,9 +186,9 @@ function draw(t){
  camera.style.transform='translate('+(-dx)+'em,'+dy+'em) scale('+z+')';
  c.translate(-dx,dy);c.scale(z,z);
  c.save();c.globalAlpha=1-.69*(beat(t,2.42,.42)-beat(t,pullBack,.68));
- for(let i=0;i<length-25;i+=12){
-  let p=route.getPointAtLength(i);
-  dot(p.x,p.y,2.45,i<s?'#ffcf5c':'#c4acc4')
+ for(let i=0;i<routeDots.length;i++){
+  const p=routeDots[i];
+  dot(p.x,p.y,2.45,i*12<s?'#ffcf5c':'#c4acc4')
  }
  c.restore();
  const scene=t-meetingDelay;
@@ -199,10 +202,12 @@ function draw(t){
  c.globalAlpha=1
 }
 for(let a=0;a<360;a+=45){let b=document.createElement('i');b.className='burst';b.style.setProperty('--a',a+'deg');$('.react').append(b)}
+if(!embedded){
 const grain=document.createElement('canvas');grain.width=grain.height=280;
 const ctx=grain.getContext('2d'),pixels=ctx.createImageData(280,280);
 for(let i=0;i<pixels.data.length;i+=4){pixels.data.fill(rand()*255,i,i+3);pixels.data[i+3]=165}
 ctx.putImageData(pixels,0,0);$('.grain').style.backgroundImage='url('+grain.toDataURL()+')';
+}
 for(let angle=0;angle<360;angle+=45){
  const spark=document.createElement('i');
  spark.className='spark';spark.style.setProperty('--angle',angle+'deg');

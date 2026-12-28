@@ -198,7 +198,6 @@ function movingDay(root,showCount){
   }
  }
  function tick(now){
-  if(last&&now-last<29){frame=requestAnimationFrame(tick);return}
   const before=clock;
   if(last)clock+=Math.min(.08,(now-last)/1000);
   last=now;
